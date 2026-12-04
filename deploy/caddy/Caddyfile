@@ -1,0 +1,129 @@
+# Citadel — proxy reverso: único ponto de entrada HTTP.
+# Em produção escuta só no IP da VPN (CITADEL_BIND_IP). Modo e domínio vêm do ambiente:
+# CITADEL_MODE (dev|prod) e CITADEL_DOMAIN.
+{
+	admin off
+	persist_config off
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+	import /etc/caddy/snippets/global-{$CITADEL_MODE}.caddy
+}
+
+import /etc/caddy/snippets/common.caddy
+
+# server_name do Matrix: só os .well-known; o resto vai para o chat.
+{$CITADEL_DOMAIN} {
+	import seguranca
+	handle /.well-known/matrix/client {
+		import json_cors
+		respond `{"m.homeserver":{"base_url":"https://matrix.{$CITADEL_DOMAIN}"},"org.matrix.msc4143.rtc_foci":[{"type":"livekit","livekit_service_url":"https://rtc.{$CITADEL_DOMAIN}/livekit/jwt"}]}`
+	}
+	handle /.well-known/matrix/server {
+		import json_cors
+		respond `{"m.server":"matrix.{$CITADEL_DOMAIN}:443"}`
+	}
+	handle {
+		redir https://chat.{$CITADEL_DOMAIN}{uri}
+	}
+}
+
+# Um único certificado wildcard: os nomes dos subdomínios não vão para os logs públicos de CT.
+*.{$CITADEL_DOMAIN} {
+	import seguranca
+
+	# Interface principal (Cinny). A CSP só deixa o navegador falar com o próprio Citadel:
+	# nenhum CDN, nenhuma API de terceiro, mesmo que o cliente tente.
+	# Scripts embutidos: só os 3 polyfills exatos (hash) do Cinny e do Element Call embutido
+	# (v4.12.8). Se uma versão nova mudar algum, o tests/e2e mostra o hash novo no console.
+	@chat host chat.{$CITADEL_DOMAIN}
+	handle @chat {
+		# Leve para o membro: o app (JS + criptografia em WASM, ~12 MB) viaja comprimido, e os
+		# arquivos com hash no nome ficam no navegador por 1 ano sem nem perguntar de novo.
+		# O resto (index.html, config.json, sw.js...) é sempre conferido: atualização chega na hora.
+		encode zstd gzip
+		@hashed path_regexp ^/(assets|public/element-call/assets)/.+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$
+		header @hashed {
+			Cache-Control "public, max-age=31536000, immutable"
+			defer
+		}
+		@shell not path_regexp ^/(assets|public/element-call/assets)/.+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$
+		header @shell {
+			Cache-Control "no-cache"
+			defer
+		}
+		header {
+			Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-dT6noyex1I8o5CS9Sx/y8UOqwpZYIridpGz92gcObIM=' 'sha256-pQY0fuQAnnVQH5nQfjo80rzGkQzeN3JeAtAJ+1KcD4k=' 'sha256-3042zLa3JXvrJe/2n8P/XpIKwqBdNTu7fwbLZUNrzZQ='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://matrix.{$CITADEL_DOMAIN}; media-src 'self' data: blob: https://matrix.{$CITADEL_DOMAIN}; font-src 'self' data:; connect-src 'self' https://{$CITADEL_DOMAIN} https://matrix.{$CITADEL_DOMAIN} https://rtc.{$CITADEL_DOMAIN} wss://rtc.{$CITADEL_DOMAIN}; worker-src 'self' blob:; frame-src 'self' blob:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+			Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), fullscreen=(self), geolocation=(), payment=(), usb=()"
+		}
+		reverse_proxy cinny:80
+	}
+
+	# Reserva: Element Web (configurações avançadas de criptografia e sessões).
+	@element host element.{$CITADEL_DOMAIN}
+	handle @element {
+		encode zstd gzip
+		reverse_proxy element-web:8080
+	}
+
+	@matrix host matrix.{$CITADEL_DOMAIN}
+	handle @matrix {
+		# Respostas JSON (o /sync é a maior) comprimidas; mídia já vem comprimida e fica como está.
+		encode zstd gzip
+		# Admin API nunca sai do servidor (usar a porta administrativa local, abaixo).
+		handle /_synapse/admin/* {
+			respond 404
+		}
+		# Federação desligada. Exceção: userinfo do OpenID, usado pelo lk-jwt para validar quem pede chamada.
+		handle /_matrix/federation/v1/openid/userinfo {
+			reverse_proxy synapse:8008
+		}
+		handle /_matrix/federation/* {
+			respond 404
+		}
+		handle /_matrix/key/* {
+			respond 404
+		}
+		handle /_matrix/* {
+			reverse_proxy synapse:8008
+		}
+		handle /_synapse/client/* {
+			reverse_proxy synapse:8008
+		}
+		handle {
+			respond 404
+		}
+	}
+
+	@rtc host rtc.{$CITADEL_DOMAIN}
+	handle @rtc {
+		handle_path /livekit/jwt/* {
+			reverse_proxy lk-jwt:8080
+		}
+		handle_path /livekit/sfu/* {
+			reverse_proxy livekit:7880
+		}
+		handle {
+			respond 404
+		}
+	}
+
+	handle {
+		abort
+	}
+}
+
+# Porta administrativa local (Admin API + login do citadel-cli).
+# Publicada só em 127.0.0.1 do servidor; não existe pela VPN.
+http://:8008 {
+	handle /_synapse/admin/* {
+		reverse_proxy synapse:8008
+	}
+	handle /_matrix/client/* {
+		reverse_proxy synapse:8008
+	}
+	handle {
+		respond 404
+	}
+}

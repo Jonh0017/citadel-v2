@@ -1,0 +1,43 @@
+{
+  "default_server_config": {
+    "m.homeserver": {
+      "base_url": "https://matrix.${CITADEL_DOMAIN}",
+      "server_name": "${CITADEL_DOMAIN}"
+    }
+  },
+  "disable_custom_urls": true,
+  "disable_guests": true,
+  "disable_3pid_login": true,
+  "brand": "Citadel",
+  "default_theme": "dark",
+  "default_country_code": "BR",
+  "default_device_display_name": "Citadel Web",
+  "permalink_prefix": "https://element.${CITADEL_DOMAIN}",
+  "room_directory": { "servers": ["${CITADEL_DOMAIN}"] },
+  "show_labs_settings": false,
+  "mobile_guide_toast": false,
+  "force_verification": true,
+  "integrations_ui_url": null,
+  "integrations_rest_url": null,
+  "integrations_widgets_urls": null,
+  "enable_presence_by_hs_url": { "https://matrix.${CITADEL_DOMAIN}": true },
+  "element_call": {
+    "use_exclusively": true,
+    "brand": "Citadel Call"
+  },
+  "features": {
+    "feature_video_rooms": true,
+    "feature_element_call_video_rooms": true
+  },
+  "setting_defaults": {
+    "UIFeature.urlPreviews": false,
+    "UIFeature.feedback": false,
+    "UIFeature.shareSocial": false,
+    "UIFeature.identityServer": false,
+    "UIFeature.thirdPartyId": false,
+    "UIFeature.passwordReset": false,
+    "UIFeature.locationSharing": false,
+    "UIFeature.allowCreatingPublicRooms": false,
+    "UIFeature.allowCreatingPublicSpaces": false
+  }
+}

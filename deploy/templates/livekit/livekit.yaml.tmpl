@@ -1,0 +1,28 @@
+# Citadel — LiveKit SFU (gerado de deploy/templates/livekit/livekit.yaml.tmpl).
+port: 7880 # sinalização (WebSocket) — só via Caddy, em rtc.<domínio>/livekit/sfu
+
+rtc:
+  tcp_port: 7881 # ICE/TCP quando UDP não passa
+  udp_port: 7882 # toda a mídia multiplexada numa porta UDP só
+  use_external_ip: false # nada de STUN externo para descobrir IP: anunciamos o IP da VPN
+  node_ip: "${LIVEKIT_NODE_IP}"
+  # Por padrão o LiveKit manda os clientes consultarem o STUN do Google, o que vazaria
+  # IP/horário de chamadas. Apontamos para um endereço dentro da VPN onde não há nada:
+  # a consulta morre ali e a conexão segue pelo candidato direto (a VPN dispensa STUN).
+  stun_servers:
+    - "${LIVEKIT_NODE_IP}:3478"
+
+room:
+  auto_create: false # só o lk-jwt-service cria salas (para usuários deste servidor)
+  empty_timeout: 300
+  departure_timeout: 20
+  max_participants: 25
+
+# Produção: só avisos. No nível info o LiveKit grava os endereços de rede de cada participante
+# (LAN e IPv6 público) a cada entrada na chamada — metadado que não precisamos guardar.
+logging:
+  level: ${LIVEKIT_LOG_LEVEL}
+  pion_level: error
+
+keys:
+  "${LIVEKIT_API_KEY}": "${LIVEKIT_API_SECRET}"

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Sem cantos arredondados: Android (maskable) e iPhone recortam o ícone do jeito deles. -->
+  <rect width="64" height="64" fill="#4f46e5"/>
+  <path fill="#fff" transform="translate(32 33) scale(.8) translate(-32 -33)" d="M14 50V16h8v6h6v-6h8v6h6v-6h8v34H37V40a5 5 0 0 0-10 0v10z"/>
+</svg>

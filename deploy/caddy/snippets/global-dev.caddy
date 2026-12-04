@@ -1,0 +1,3 @@
+# Modo dev: CA interna do Caddy (certificados só para *.citadel.localhost no próprio PC).
+local_certs
+skip_install_trust

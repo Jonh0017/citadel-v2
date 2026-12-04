@@ -1,0 +1,169 @@
+# Citadel — Fase 0: Postgres + Synapse + Element Web + LiveKit + lk-jwt-service + Caddy
+#
+# Vive em /srv/citadel/compose.yaml dentro do WSL2 (copiado do repo por scripts/citadel.sh install).
+# Imagens com tag fixa + digest SHA-256, verificadas em 2026-10-27 (docs/decisoes.md). Proibido :latest.
+# O digest impede que uma tag adulterada no registry troque a imagem por baixo dos panos.
+# Para atualizar: docs/operacao.md, seção "Atualizar versões".
+# Tudo é exposto SOMENTE pelo Caddy (443) e pelas portas de mídia do LiveKit, ambos presos
+# a CITADEL_BIND_IP/LIVEKIT_BIND_IP (em produção: o IP do servidor dentro da VPN).
+# Leve para jogar no mesmo PC: cada serviço tem teto de memória (estourou, só ele reinicia) e a
+# voz (LiveKit) tem prioridade de processador sobre o resto. O teto do WSL inteiro fica no
+# .wslconfig (scripts/windows/Optimize-CitadelHost.ps1).
+
+name: citadel
+
+x-base: &base
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: local
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+networks:
+  # Sem rota para a internet: Synapse, Postgres, Element Web e lk-jwt só falam entre si e com o proxy.
+  # Mesmo com configuração errada, o Synapse não consegue vazar push/federação/previews para fora.
+  backend:
+    internal: true
+  # Proxy: publica 443 e precisa de saída (Let's Encrypt + API da deSEC).
+  edge: {}
+  # LiveKit: publica as portas de mídia WebRTC.
+  rtc: {}
+
+services:
+  postgres:
+    <<: *base
+    image: docker.io/library/postgres:17.11-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+    environment:
+      POSTGRES_USER: synapse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?rode scripts/citadel.sh init}
+      POSTGRES_DB: synapse
+      # Synapse exige colação C.
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    shm_size: 256m
+    mem_limit: 512m
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U synapse -d synapse"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  synapse:
+    <<: *base
+    image: docker.io/matrixdotorg/synapse:v1.164.0@sha256:621463e2263551c3b2f13ebb8cc96c3de968855d5adbf4b0852c42a9bb42deea
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      # Diretório: o Synapse lê todos os *.yaml em ordem alfabética (homeserver.yaml e,
+      # só no modo dev, zz-dev.yaml por cima).
+      SYNAPSE_CONFIG_PATH: /config
+      UID: "991"
+      GID: "991"
+      TZ: ${TZ:-America/Sao_Paulo}
+    volumes:
+      - ./config/synapse:/config:ro
+      - ./data/synapse:/data
+    mem_limit: 1g
+    networks: [backend]
+
+  # Interface principal (estilo Discord): Cinny com a marca Citadel. Element Web fica como reserva.
+  cinny:
+    <<: *base
+    build:
+      context: ./cinny
+      args:
+        CINNY_VERSION: "v4.12.8"
+        CINNY_DIGEST: "sha256:e78446681ad5eb68c10dd7c38e2811ff86514c378d0568dcf9bb1a7aabf0cfde"
+    image: citadel/cinny:v4.12.8
+    volumes:
+      - ./config/cinny/config.json:/usr/share/nginx/html/config.json:ro
+    mem_limit: 64m
+    networks: [backend]
+
+  element-web:
+    <<: *base
+    image: docker.io/vectorim/element-web:v1.12.33@sha256:b0aa4b5a4fc1afaaff62e2dbd0c92d57e2b20724f3ccb2fef53aae949088c3d2
+    environment:
+      ELEMENT_WEB_PORT: "8080" # porta explícita, não privilegiada (o padrão da imagem é 80)
+      # Um processo nginx por CPU permitida (sem isto: um por núcleo do PC, dezenas parados).
+      NGINX_ENTRYPOINT_WORKER_PROCESSES_AUTOTUNE: "1"
+    volumes:
+      - ./config/element-web/config.json:/app/config.json:ro
+    cpus: 1
+    mem_limit: 64m
+    networks: [backend]
+
+  # Serviço de autorização do MatrixRTC (emite JWT do LiveKit para quem prova ser usuário daqui).
+  # Fase 0: modo standalone (sem appservice) — ver ADR-011 em docs/decisoes.md.
+  lk-jwt:
+    <<: *base
+    image: ghcr.io/element-hq/lk-jwt-service:0.9.0@sha256:d210fd778ba38b7e42e6fc64e8a24a7d66ccc3b938fb20d73bd713224af2dfea
+    environment:
+      LIVEKIT_URL: wss://rtc.${CITADEL_DOMAIN}/livekit/sfu
+      LIVEKIT_KEY: ${LIVEKIT_API_KEY:?}
+      LIVEKIT_SECRET: ${LIVEKIT_API_SECRET:?}
+      LIVEKIT_FULL_ACCESS_HOMESERVERS: ${CITADEL_DOMAIN}
+      LIVEKIT_JWT_BIND: ":8080"
+      # Só no modo dev (CA interna). Em prod fica vazio = verificação TLS ligada.
+      LIVEKIT_INSECURE_SKIP_VERIFY_TLS: ${LK_JWT_INSECURE_SKIP_VERIFY_TLS:-}
+    mem_limit: 64m
+    networks: [backend]
+
+  livekit:
+    <<: *base
+    image: docker.io/livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+    command: ["--config", "/etc/livekit/livekit.yaml"]
+    volumes:
+      - ./config/livekit/livekit.yaml:/etc/livekit/livekit.yaml:ro
+    ports:
+      - "${LIVEKIT_BIND_IP:?}:7881:7881/tcp" # ICE/TCP (fallback)
+      - "${LIVEKIT_BIND_IP:?}:7882:7882/udp" # mídia (UDP mux numa porta só)
+    cpu_shares: 4096 # a voz não engasga quando o processador aperta (padrão dos outros: 1024)
+    mem_limit: 512m
+    # Uma rede só: com duas, o ICE/TCP gera o mesmo candidato (node_ip) duas vezes, descarta um e
+    # as conexões TCP chegam pelo descartado — a chamada nunca conecta por TCP (achado de 31/10).
+    # O Caddy entra na rede rtc para alcançar a porta 7880 (sinalização e API).
+    networks: [rtc]
+
+  caddy:
+    <<: *base
+    build:
+      context: ./caddy
+      args:
+        CADDY_VERSION: "2.11.7"
+        CADDY_BUILDER_DIGEST: "sha256:ef9b65adf9a224770c6d5f6d1ae1bf99bc3caaa78d8c4bae3ea949ee6984f301"
+        CADDY_RUNTIME_DIGEST: "sha256:eb4d35b7452d1ab6171fbdbe8d9275b2301dad6dad92115d91e19fb9b24d510f"
+        CADDY_DNS_DESEC_VERSION: "v1.1.0"
+    image: citadel/caddy:2.11.7-desec-v1.1.0
+    environment:
+      CITADEL_DOMAIN: ${CITADEL_DOMAIN:?}
+      CITADEL_MODE: ${CITADEL_MODE:?}
+      DESEC_TOKEN: ${DESEC_TOKEN:-}
+    ports:
+      - "${CITADEL_BIND_IP:?}:443:443/tcp"
+      # Porta administrativa local (Admin API do Synapse) — só no loopback do servidor.
+      - "127.0.0.1:8008:8008/tcp"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./caddy/snippets:/etc/caddy/snippets:ro
+      - ./data/caddy:/data
+    mem_limit: 256m
+    networks:
+      edge: {}
+      rtc: {}
+      backend:
+        # Os outros contêineres resolvem os nomes públicos direto no proxy (sem sair para a rede).
+        aliases:
+          - ${CITADEL_DOMAIN}
+          - chat.${CITADEL_DOMAIN}
+          - element.${CITADEL_DOMAIN}
+          - matrix.${CITADEL_DOMAIN}
+          - rtc.${CITADEL_DOMAIN}
+    depends_on: [synapse, cinny, element-web, lk-jwt, livekit]

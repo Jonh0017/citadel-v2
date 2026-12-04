@@ -1,0 +1,8 @@
+# Tudo que roda no WSL2/Linux precisa de LF (CRLF quebra bash, YAML e o Caddyfile).
+* text=auto eol=lf
+
+# Scripts do Windows ficam com CRLF.
+*.ps1 text eol=crlf
+
+*.png binary
+*.ico binary

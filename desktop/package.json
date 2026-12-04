@@ -1,0 +1,17 @@
+{
+  "name": "citadel-desktop",
+  "productName": "Citadel",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Citadel para PC: janela própria, bandeja e seletor de tela no estilo do Discord",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "pack": "node scripts/pack.mjs"
+  },
+  "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "@electron/packager": "20.3.0",
+    "electron": "44.10.1"
+  }
+}

@@ -1,0 +1,47 @@
+# --- Segredos: NUNCA versionar (nem colar em IA nenhuma) ---
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.crt
+*.p12
+*.pfx
+*.age
+secrets/
+admin.token
+dev-credentials*
+
+# --- Dados e artefatos de runtime (vivem só em /srv/citadel dentro do WSL2) ---
+data/
+backups/
+config/
+peers/
+*.pgdump
+*.sql.gz
+*.tar
+*.tar.gz
+*.wsl
+*.vhdx
+
+# --- Configs reais do WireGuard (os modelos são *.tmpl) ---
+wg*.conf
+*.conf.real
+
+# --- Build Go ---
+/dist/
+/bin/
+*.exe
+*.test
+coverage.out
+
+# --- App para PC (Electron): dependências do npm (versões fixas no package-lock.json) ---
+/desktop/node_modules/
+
+# --- Editor / SO ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

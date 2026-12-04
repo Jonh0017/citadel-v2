@@ -1,0 +1,14 @@
+(seguranca) {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		-Server
+		-Via
+	}
+}
+
+(json_cors) {
+	header Content-Type application/json
+	header Access-Control-Allow-Origin *
+}

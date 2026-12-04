@@ -1,0 +1,14 @@
+# Citadel — túnel de SAÍDA do servidor até o relé (VPS).
+# A casa liga para a VPS (atravessa o CGNAT). A VPS só repassa para cá o UDP dos membros,
+# que já chega cifrado de ponta a ponta pelo wg0 — a VPS não tem chave para abrir nada.
+[Interface]
+Address = 10.74.0.2/30
+PrivateKey = ${WG_RELAY_PRIVATE_KEY}
+MTU = 1420
+
+[Peer]
+# VPS (relé cego)
+PublicKey = ${VPS_RELAY_PUBLIC_KEY}
+Endpoint = ${VPS_PUBLIC_IP}:51821
+AllowedIPs = 10.74.0.1/32
+PersistentKeepalive = 25

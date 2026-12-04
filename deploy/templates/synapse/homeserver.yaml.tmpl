@@ -1,0 +1,119 @@
+# Citadel — Synapse (gerado de deploy/templates/synapse/homeserver.yaml.tmpl).
+# NÃO editar em /srv/citadel/config: edite o template no repo e rode `citadel.sh render`.
+# Referência: https://element-hq.github.io/synapse/v1.164/usage/configuration/config_documentation.html
+
+server_name: "${CITADEL_DOMAIN}"
+public_baseurl: "https://matrix.${CITADEL_DOMAIN}/"
+web_client_location: "https://chat.${CITADEL_DOMAIN}/"
+serve_server_wellknown: false # o Caddy serve os .well-known no domínio raiz
+pid_file: /data/homeserver.pid
+report_stats: false
+enable_metrics: false
+
+listeners:
+  - port: 8008
+    type: http
+    tls: false
+    bind_addresses: ["0.0.0.0"] # dentro da rede interna do Docker; só o Caddy alcança
+    x_forwarded: true
+    resources:
+      # Sem "federation": a única parte da API servidor-servidor exposta é o
+      # userinfo do OpenID, que o lk-jwt-service usa para validar chamadas.
+      - names: [client, openid]
+        compress: false
+
+# ---------------------------------------------------------------- federação: DESLIGADA
+federation_domain_whitelist: []
+trusted_key_servers: []
+suppress_key_server_warning: true
+allow_public_rooms_over_federation: false
+allow_public_rooms_without_auth: false
+
+# ---------------------------------------------------------------- banco
+database:
+  name: psycopg2
+  args:
+    user: synapse
+    password: "${POSTGRES_PASSWORD}"
+    dbname: synapse
+    host: postgres
+    port: 5432
+    cp_min: 5
+    cp_max: 10
+
+log_config: /config/log.config
+
+# ---------------------------------------------------------------- segredos
+signing_key_path: "/data/keys/${CITADEL_DOMAIN}.signing.key"
+macaroon_secret_key: "${SYNAPSE_MACAROON_SECRET_KEY}"
+form_secret: "${SYNAPSE_FORM_SECRET}"
+# Usado só para criar o ADM Master pela linha de comando dentro do servidor.
+# A Admin API não é exposta pela VPN (ver Caddyfile).
+registration_shared_secret: "${SYNAPSE_REGISTRATION_SHARED_SECRET}"
+
+# ---------------------------------------------------------------- registro: só com convite
+enable_registration: true
+registration_requires_token: true # token de uso único gerado pelo ADM Master (citadel-cli invite create)
+enable_registration_without_verification: false
+allow_guest_access: false
+enable_3pid_changes: false
+password_config:
+  enabled: true
+  policy:
+    enabled: true
+    minimum_length: 12
+
+# ---------------------------------------------------------------- E2EE e salas
+encryption_enabled_by_default_for_room_type: all
+room_list_publication_rules:
+  - action: deny # descoberta é pelo Space, não pelo diretório público
+forget_rooms_on_leave: true
+
+# ---------------------------------------------------------------- privacidade / retenção mínima
+require_auth_for_profile_requests: true
+limit_profile_requests_to_users_who_share_rooms: true
+user_directory:
+  enabled: true
+  search_all_users: true # grupo fechado: membros se encontram pelo nome
+  prefer_local_users: true
+  exclude_remote_users: true
+user_ips_max_age: 7d
+redaction_retention_period: 1d
+forgotten_room_retention_period: 7d
+delete_stale_devices_after: 180d
+url_preview_enabled: false
+push:
+  enabled: true # mantém contadores de não lidas; o envio para fora é barrado pela rede (sem saída)
+  include_content: false
+  group_unread_count_by_room: false
+# Fase 1 (decidir prazos com o Chefe):
+# retention:
+#   enabled: true
+#   default_policy:
+#     max_lifetime: 90d
+#   allowed_lifetime_max: 365d
+
+# ---------------------------------------------------------------- mídia (nativa, sem S3)
+media_store_path: /data/media_store
+max_upload_size: 100M
+enable_authenticated_media: true
+
+# ---------------------------------------------------------------- MatrixRTC (Element Call + LiveKit)
+experimental_features:
+  msc3266_enabled: true # resumo de sala
+  msc4143_enabled: true # endpoint de transports (MSC4519): clientes descobrem o LiveKit
+  msc4222_enabled: true # state_after no sync v2
+
+max_event_delay_duration: 24h # eventos atrasados (MSC4140): evita chamadas "presas"
+
+rc_message:
+  per_second: 0.5
+  burst_count: 30
+rc_delayed_event_mgmt:
+  per_second: 1
+  burst_count: 20
+
+matrix_rtc:
+  transports:
+    - type: livekit
+      livekit_service_url: "https://rtc.${CITADEL_DOMAIN}/livekit/jwt"

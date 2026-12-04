@@ -1,0 +1,9 @@
+# Modo prod: só Let's Encrypt (sem fallback para outras CAs), desafio DNS-01 via deSEC.
+# Os registros DNS apontam para o IP da VPN; nada precisa estar exposto na internet.
+cert_issuer acme {
+	dir https://acme-v02.api.letsencrypt.org/directory
+	dns desec {
+		token {env.DESEC_TOKEN}
+	}
+	propagation_timeout 10m
+}

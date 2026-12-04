@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'self'; script-src 'self'">
+<title>Compartilhar tela</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body class="picker">
+<header>
+  <h1>Compartilhar tela</h1>
+  <nav role="tablist">
+    <button type="button" role="tab" id="tab-screen" class="tab">Telas</button>
+    <button type="button" role="tab" id="tab-window" class="tab">Janelas</button>
+  </nav>
+</header>
+<main id="grid"></main>
+<footer>
+  <label id="audio-row" hidden>
+    <input type="checkbox" id="audio">
+    <span>Transmitir o som do PC <small>(vai junto o som da própria chamada: use fone)</small></span>
+  </label>
+  <span class="spacer"></span>
+  <button type="button" id="cancel">Cancelar</button>
+  <button type="button" id="share" class="primary" disabled>Compartilhar</button>
+</footer>
+<script src="picker.js"></script>
+</body>
+</html>

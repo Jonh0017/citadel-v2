@@ -1,0 +1,10 @@
+# Citadel — VPN dos membros (lado do servidor). Gerado em /srv/citadel/vpn/wg0.conf (modo 600).
+# O arquivo real contém a chave privada do servidor: nunca versionar, nunca copiar para fora.
+[Interface]
+Address = 10.73.0.1/24
+ListenPort = 51820
+PrivateKey = ${WG0_PRIVATE_KEY}
+# 1420 no caminho direto; 1340 com relé (o pacote do membro viaja dentro de um 2º túnel).
+MTU = ${WG0_MTU}
+
+# Membros entram abaixo, um bloco [Peer] por dispositivo: citadel vpn-peer <nome> <IP>

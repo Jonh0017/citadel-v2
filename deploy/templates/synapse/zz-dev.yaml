@@ -1,0 +1,13 @@
+# SOMENTE modo dev: limites de login frouxos para os testes automáticos (smoke/e2e).
+# Carregado depois do homeserver.yaml (ordem alfabética do diretório /config).
+# Em produção este arquivo não existe e valem os limites padrão do Synapse (anti força bruta).
+rc_login:
+  address:
+    per_second: 5
+    burst_count: 50
+  account:
+    per_second: 5
+    burst_count: 50
+  failed_attempts:
+    per_second: 1
+    burst_count: 10
