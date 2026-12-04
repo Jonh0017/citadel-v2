@@ -1,8 +1,8 @@
 # Guia de uso — ligar o Citadel e entrar de outra máquina
 
-> Para o Chefe. Detalhes técnicos: [operação](operacao.md) · [rede/VPN](rede-vpn.md) · [VPS Oracle](vps-oracle.md) · [domínio/TLS](dominio-tls.md).
+> Para o Chefe. Detalhes técnicos: [operação](operacao.md) · [rede](rede.md) · [VPS Oracle](vps-oracle.md) · [domínio/TLS](dominio-tls.md).
 
-**Como funciona:** este PC é o servidor. Qualquer aparelho entra por uma **VPN WireGuard** (porta de entrada: a VPS grátis da Oracle), inclusive este PC quando estiver em produção, e abre o Citadel pelo ícone (app instalado) ou no navegador (`https://chat.<domínio>`). Sem a VPN, o Citadel não existe para a internet.
+**Como funciona:** este PC é o servidor. Qualquer aparelho, de qualquer rede, abre `https://chat.<domínio>` no navegador, no app instalável ou no app para PC — **sem VPN**. O domínio aponta para a VPS grátis da Oracle (a **fachada pública**), que repassa só o Citadel até este PC por um túnel que o próprio PC abre. A internet só vê o IP da VPS; o de casa nunca aparece. Só entra quem tem conta, e conta só se cria com um link de convite de uso único.
 
 ## 1. O ícone e o liga/desliga (este PC é o servidor)
 
@@ -62,20 +62,19 @@ Outra máquina precisa de duas peças que o modo de teste não tem:
 
 | Peça | Para quê | Estado |
 |---|---|---|
-| **Porta de entrada da VPN** | a outra máquina alcançar este PC (a operadora usa CGNAT) | VPS grátis da Oracle em SP: falta criar ([passo a passo](vps-oracle.md)); o relé já foi ensaiado |
+| **Fachada pública** (VPS) | a outra máquina alcançar este PC (a operadora usa CGNAT) sem ver o IP de casa | VPS grátis da Oracle em SP: falta criar ([passo a passo](vps-oracle.md)); a fachada já foi ensaiada (03/12) |
 | **Domínio + certificado real** (deSEC + Let's Encrypt) | qualquer aparelho confia sem instalar nada; o celular exige | falta registrar ([domínio/TLS](dominio-tls.md)) |
 
 Com as duas prontas, o passo a passo **no aparelho** é o mesmo em qualquer rede:
 
 | # | No outro aparelho |
 |---|---|
-| 1 | Instalar o **WireGuard** (`wireguard.com/install`: Windows, Mac, Linux, Android, iPhone) e importar a config gerada com `citadel vpn-peer` (arquivo `.conf` no PC, QR no celular) |
-| 2 | Deixar a VPN **sempre ligada** (só o tráfego do Citadel passa por ela): Android → Configurações → VPN → WireGuard → **VPN sempre ativa** (sem marcar "bloquear conexões sem VPN"); iPhone → WireGuard → túnel → **Ativar sob demanda**; PC → deixar o túnel ativado |
-| 3 | Abrir `https://chat.<domínio>`, criar a conta com o convite (`/register`) e **instalar o app**: PC → Edge/Chrome, ícone **Instalar** na barra de endereço; Android → Chrome → ⋮ → **Instalar app**; iPhone → Safari → Compartilhar → **Adicionar à Tela de Início** |
+| 1 | Abrir o **link de convite** (gerado com `citadel-cli invite create`, [operação §4](operacao.md)): a tela de cadastro já vem com o convite → escolher usuário (apelido) e senha |
+| 2 | **Instalar o app**: PC → app Citadel para PC (§7) ou Edge/Chrome, ícone **Instalar** na barra de endereço; Android → Chrome → ⋮ → **Instalar app**; iPhone → Safari → Compartilhar → **Adicionar à Tela de Início** |
 
 Pronto: o ícone **Citadel** fica na tela inicial/área de trabalho e abre direto, como um app. No celular, o **Element X** (loja de apps) é a alternativa para atender chamada com a tela bloqueada; o visual é outro e lá só se entra (a conta é criada pelo navegador).
 
-Com a VPS, dentro de casa ou fora (casa de amigo, 4G, trabalho) funciona igual: o aparelho vai até a VPS em SP e volta (poucos ms).
+Dentro de casa ou fora (casa de amigo, 4G, trabalho) funciona igual, inclusive neste PC: o aparelho vai até a VPS em SP e volta (poucos ms).
 
 ## 5. Leve para jogar
 
@@ -97,11 +96,11 @@ Dicas para PC fraco: compartilhar tela codifica vídeo no processador — em PC 
 |---|---|---|
 | 1 | Chefe | ✅ E-mail exclusivo do Citadel |
 | 2 | Chefe | Criar a conta e a VM grátis da **Oracle** ([passo a passo](vps-oracle.md)) e passar **só o IP** |
-| 3 | Claude | `citadel relay-provision <IP> ubuntu` + `rele-simulado.sh --real <IP>`: relé cego configurado e testado |
-| 4 | Chefe | Domínio: o caminho mais curto é o **grátis da deSEC** (`<nome>.dedyn.io`, sem registrador nem WHOIS) — [domínio/TLS](dominio-tls.md) |
+| 3 | Claude | `citadel relay-provision <IP> ubuntu`: fachada configurada e túnel no ar (o teste `fachada-simulada.sh --real <IP>` vem depois do passo 5) |
+| 4 | Chefe | Domínio: o caminho mais curto é o **grátis da deSEC** (`<nome>.dedyn.io`, sem registrador nem WHOIS), com os registros A no IP da VPS — [domínio/TLS](dominio-tls.md) |
 | 5 | Chefe | Trocar o teste pela produção: `citadel reset-dev` → `citadel init prod <domínio>` (pede o token da deSEC sem mostrá-lo) → `citadel up` |
 | 6 | Chefe | `citadel admin chefe` (na produção a senha é digitada só no seu terminal) |
-| 7 | Claude + Chefe | Para cada aparelho, `citadel vpn-peer`; para cada pessoa, um convite ([operação §4](operacao.md)) |
+| 7 | Chefe | Para cada pessoa, um link de convite de uso único ([operação §4](operacao.md)) e a [política para membros](politica-membros.md) |
 | 8 | Todos | Teste com 2–3 amigos: voz, tela, celular |
 
 Tokens, senhas e chaves dos passos 5–6 **nunca** vão para IA nenhuma.
@@ -118,7 +117,7 @@ O Citadel como programa do Windows (feito com Electron, a mesma base do Discord)
 | Seletor de tela do Citadel | no canal de voz, compartilhar → abas **Telas** / **Janelas** com miniaturas → **Compartilhar**. Sem a barra do navegador |
 | "Transmitir o som do PC" | leva junto o som da chamada: use fone para ninguém ouvir eco |
 | Só abre o Citadel | links de fora abrem no seu navegador; o app nega localização, USB e afins sem perguntar |
-| Sem conexão | mostra o motivo (VPN desligada, servidor desligado, certificado) e **Tentar de novo** |
+| Sem conexão | mostra o motivo (sem internet, servidor desligado, certificado) e **Tentar de novo** |
 
 **Neste PC** (já instalado): o ícone Citadel do menu Iniciar liga o servidor se preciso e abre o app. Na primeira vez, entre de novo com `chefe` — o app tem a própria sessão, separada da janela do Edge.
 

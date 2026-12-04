@@ -40,7 +40,7 @@ $env:GOOS='linux'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
 go build -trimpath -ldflags "-s -w" -o dist/citadel-cli-linux-amd64 ./cmd/citadel-cli
 ```
 
-Commits sempre com `git ci -m "..."` (alias local do repo: identidade neutra + data em UTC — ADR-024).
+Commits: autor `Jonh0017` pelo e-mail noreply do GitHub e data em UTC ([CLAUDE.md §9](../CLAUDE.md)).
 
 ## 3. Criar o ADM Master (só o Chefe, uma vez por instalação)
 
@@ -54,16 +54,16 @@ Nome de exibição, avatar e nomes de sessão **neutros** — outros membros vee
 
 No **modo dev** o `citadel admin chefe` não pergunta nada: gera a senha e a guarda em `dev-credentials.txt` (com teste1 e teste2). `citadel demo` monta o servidor de demonstração dele (espaço "Citadel": #geral, #jogos, #avisos só para ADM, Voz geral, Jogando; teste1 = ADM PL 50, teste2 = usuário PL 0). As salas nascem na **versão 12**: quem cria a sala tem poder acima de 100 e não pode aparecer na lista `users` dos power levels (o Synapse recusa com 400 e ainda deixa uma sala vazia para trás).
 
-## 4. Convidar um membro (dupla chave)
+## 4. Convidar um membro (link de uso único — ADR-046)
 
 ```bash
-citadel-cli invite create --uses 1 --expires 72h   # convite de uso único
-citadel vpn-peer dispositivo-01 10.73.0.10         # config da VPN + QR no terminal
+citadel-cli invite create                # padrão: 1 cadastro, vale 72 h (--uses N, --expires 24h)
+# Link de convite: https://chat.<dominio>/register/<dominio>/?token=…
 ```
 
-Entregue a **config da VPN** e o **convite** por canais diferentes. O membro: instala WireGuard → importa a config → abre `https://chat.<dominio>/register` (Cinny) → informa o convite.
-Tirar um dispositivo: `citadel vpn-revoke dispositivo-01`. Interface reserva (sessões e chaves avançadas): `https://element.<dominio>`.
-Acompanhar: `citadel-cli invite list`, `citadel-cli user list`. Revogar convite: `citadel-cli invite revoke <token>`.
+Mande **o link** só para a pessoa, por um canal privado. Ela abre no navegador e a tela de cadastro do Cinny já vem com o convite preenchido: escolhe usuário (apelido) e senha e pronto — sem VPN, sem instalar nada antes. O convite queima no primeiro cadastro; o Caddy tira o `?token=` do endereço antes de repassar ao contêiner do Cinny (o token não chega a log nenhum do servidor).
+Acompanhar: `citadel-cli invite list`, `citadel-cli user list`. Revogar convite ainda não usado: `citadel-cli invite revoke <token>`. Interface reserva (sessões e chaves avançadas): `https://element.<dominio>`.
+Tirar alguém: desativar a conta pela Admin API, de dentro do servidor (o `citadel-cli` ainda não tem esse comando). Aparelho perdido: o membro encerra a sessão dele de outro aparelho (Configurações → Sessões) e troca a senha.
 
 ## 5. Backup e restauração
 
@@ -91,9 +91,8 @@ Nunca usar `latest`. Synapse e Element Web publicam RC uma semana antes; preferi
 |---|---|---|
 | Saúde | `citadel doctor` | endpoints, bloqueios (Admin API/federação), Synapse sem internet |
 | API | `citadel smoke` (dev) | login, sala E2EE, token de chamada |
-| VPN | `bash tests/vpn/membro-simulado.sh` | handshake, MTU, só 443/7881/7882 liberados, membro malicioso barrado |
-| Relé (ensaio, dev) | `bash tests/vpn/rele-simulado.sh` | "VPS" em contêiner com o firewall da Oracle: provisionamento por SSH, membro pela VPS até o 443, MTU pelos dois túneis, VPS sem acesso à casa, tudo de volta após reiniciar a VPS |
-| Relé (VPS real) | `bash tests/vpn/rele-simulado.sh --real <IP>` | membro simulado sai pela internet, entra pela VPS e chega ao Citadel |
+| Fachada (ensaio, dev) | `bash tests/rede/fachada-simulada.sh` | "VPS" em contêiner com o firewall da Oracle: provisionamento por SSH; membro **sem VPN** chega a 443, 7881 e 7882 pela VPS com o IP real; pacotes cheios pelo túnel; o resto fechado; VPS sem acesso à casa (inclusive maliciosa); tudo de volta após reiniciar a VPS; nenhuma resposta fora do túnel |
+| Fachada (VPS real) | `bash tests/rede/fachada-simulada.sh --real <IP>` (produção) | membro simulado sai pela internet, entra pela VPS: Cinny com certificado público, Synapse responde, Admin API 404, mídia TCP conecta; portas fechadas; VPS sem acesso à casa |
 | Interface | `bash tests/e2e/run.sh` (dev) | 2 navegadores: login no Cinny, mensagem, entrada no canal de voz e **2 participantes com mídia conectada** no LiveKit; capturas em `/srv/citadel/e2e-out` |
 | Interface pelo Windows | `tests\e2e\run-windows.ps1 [-Hold 6m]` (dev, PowerShell) | o mesmo, com 2 Edge no **Windows** — o caminho da janela do Citadel neste PC; `-Hold` segura a chamada e confere a mídia a cada 15 s |
 | App para PC | `dist\desktop-check.exe -exe dist\desktop\Citadel-win32-x64\Citadel.exe` (dev; compilar com `$env:GOOS='windows'; go -C tests/e2e build -trimpath -o ../../dist/desktop-check.exe ./desktop`) | uma cópia de teste do app (perfil descartável) abre o Citadel; nega localização, janelas e navegação para fora; o seletor de tela próprio entrega tela + som do PC, e cancelar recusa. Abre janelas na tela por alguns segundos |
@@ -121,7 +120,8 @@ Tema escuro (como o Discord): no Cinny, Configurações → Aparência.
 | Chamada não conecta, ou cai com "Something went wrong" depois de alguns minutos | a mídia nunca conectou: `citadel logs livekit` mostra `removing participant without connection` a cada 15 s (o cliente desiste e tenta de novo). No dev o LiveKit tem de anunciar `127.0.0.1` (o Windows só alcança o WSL pelo localhost; o firewall do Hyper-V bloqueia o IP do WSL) e a janela tem de ser aberta pelo ícone (Edge com `--allow-loopback-in-peer-connection`; feche a janela antiga por completo antes). Prova: `tests\e2e\run-windows.ps1 -Hold 6m` |
 | 502 no proxy | `citadel ps` (contêiner reiniciando?) e `citadel logs caddy` |
 | Erro de `server_name` | o banco foi criado para outro domínio — é permanente |
-| Login com 429 | rate-limit do Synapse contra força bruta; aguarde |
-| Túnel até a VPS sem handshake | `wg show wg-relay`; falta a regra UDP `51820-51821` no firewall do provedor ([vps-oracle.md §4](vps-oracle.md)) ou a VPS caiu |
-| VPS da Oracle sumiu ou parou | recolhida por ociosidade → [vps-oracle.md §5](vps-oracle.md), recriar e `citadel relay-provision <IP-novo> ubuntu` (o IP muda: reemitir as configs dos membros) |
+| Login com 429 | limite do Synapse contra força bruta (por IP e por conta; `rc_login` no `homeserver.yaml`); aguarde |
+| Túnel até a VPS sem handshake | `wg show wg-relay`; falta a regra UDP `51821` no firewall do provedor ([vps-oracle.md §4](vps-oracle.md)) ou a VPS caiu. Sem o túnel, ninguém de fora alcança o Citadel (e as respostas não saem por outro caminho) |
+| Site abre, chamada não conecta (produção) | regras TCP `7881` e UDP `7882` no firewall do provedor; `citadel doctor` (bloco "fachada pública") |
+| VPS da Oracle sumiu ou parou | recolhida por ociosidade → [vps-oracle.md §5](vps-oracle.md), recriar e `citadel relay-provision <IP-novo> ubuntu`; o IP muda: trocar os registros A do domínio (os membros não reinstalam nada) |
 | PC lento jogando | `Optimize-CitadelHost.ps1 -Apply` aplicado? (`wsl -d Debian -- nproc` tem de dar 4) |

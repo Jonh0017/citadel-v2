@@ -1,23 +1,24 @@
-# PROJETO CITADEL — memória do projeto
+# CITADEL v2 — memória do projeto
 
 > Leia inteiro antes de qualquer ação. Idioma: **pt-BR**. Trate o dono como **"Chefe"**.
 > Estilo: conciso, direto, tabelas e listas, pouco preâmbulo, resumo no fim, sempre antecipar o próximo passo.
 > Este arquivo é a versão viva do briefing — atualize a seção 3 a cada sessão.
+> **Citadel v2 é um projeto próprio** (ADR-048): reaproveita o núcleo validado do Citadel original e muda a entrada dos membros. Não apresentar este repositório como o Citadel original.
 
-## 1. Autoria pública, operação neutra (revisada em 02/12 — ADR-045)
+## 1. Autoria pública, operação neutra (ADR-045)
 
 **O código é público e de autoria do Chefe** (GitHub, conta pessoal dele): ele quer ser visto como quem teve a ideia e iniciou o projeto, junto com as IAs.
 **A operação continua neutra:** domínio, IPs, VPS, contas de operação, segredos e dados dos membros **nunca** entram no repositório.
 
 | Onde | Regra |
 |---|---|
-| Git | Autor = conta do GitHub do Chefe, pelo e-mail **noreply** do GitHub (nunca o e-mail pessoal). Commits com data em **UTC** (`git ci`) e coautoria do Claude. Os commits até 02/12 nasceram como `Citadel <citadel@citadel.invalid>` |
+| Git | Autor = `Jonh0017 <254534749+Jonh0017@users.noreply.github.com>` (e-mail **noreply** do GitHub, na config local do repo; nunca o e-mail pessoal nem a identidade global). Datas em **UTC** e coautoria do Claude |
 | Repositório público | Nunca: o **e-mail do Citadel** (o Chefe sabe qual é; nos docs, `<e-mail do Citadel>`), `.env`, senhas, tokens, chaves, domínio real, IP da casa ou da VPS, `dev-credentials.txt`, logs, backups, dados ou mensagens de membros. Auditar o histórico antes de cada envio |
 | Servidor | Hostname `citadel`, usuário `operador`. Nada derivado do nome do PC ou da conta Windows |
 | Docs/código | Sem caminhos pessoais (`C:\Users\...`), nomes, apelidos, localização, specs que identifiquem |
 | Contas externas | Domínio, DNS, VPS: e-mail exclusivo do Citadel `<e-mail do Citadel>` (nunca o pessoal), WHOIS privado, nomes neutros. Let's Encrypt sem e-mail |
 | Matrix | ADM Master `@chefe`; nome de exibição, avatar e nomes de sessão neutros |
-| Armazenamento | Repo fora de nuvem pessoal (OneDrive/Drive). Repo vive em `E:\citadel` (desde 15/11; antes `C:\citadel`), com cópia pública no GitHub |
+| Armazenamento | O v2 vive **só no GitHub** (`Jonh0017/citadel-v2`, público). O Chefe **não** mantém cópia no PC: o trabalho é feito em sessões do Claude Code na nuvem. O Citadel original fica em repositório privado |
 
 Se uma tarefa exigir dado pessoal além da autoria, **parar e perguntar**. Na dúvida, neutro.
 
@@ -25,44 +26,54 @@ Se uma tarefa exigir dado pessoal além da autoria, **parar e perguntar**. Na d�
 
 Plataforma de comunicação **privada estilo Discord** (texto + **voz** + tela + IA local), **auto-hospedada**, para ~**20 pessoas** convidadas.
 Objetivo: **independência total de big techs e intermediários**. **Prioridade nº 1: segurança.** Prioridade funcional nº 1: **voz**.
+No v2: **entrar como num site** — o membro abre `https://chat.<domínio>`, sem VPN e sem instalar nada antes.
 
 | Ameaça | Mitigação |
 |---|---|
 | Plataforma de terceiro bloqueada | Self-host |
 | Empresa lendo/entregando dados | Zero SaaS no runtime |
 | Invasão/apreensão do servidor | **E2EE obrigatório** + disco cifrado |
-| Varredura da internet | Nada exposto; acesso só por VPN |
+| Varredura da internet | **Fachada na VPS** com só 443/tcp, 7881/tcp e 7882/udp (+ SSH só com chave); IP de casa nunca exposto; cadastro só por **link de convite de uso único**; limites de tentativa do Synapse com o IP real; Admin API só local; cabeçalhos de segurança do Caddy; versões em dia |
 | Ordem judicial contra o ADM | **Não eliminável** (BR). E2EE + retenção mínima + coletar o mínimo |
 
 O projeto protege contra intermediários, não coloca ninguém fora da lei. Não hospedar conteúdo ilegal.
 
-## 3. Estado atual (31/10/2026)
+## 3. Estado atual (03/12/2026)
 
-**Fase 0 validada no modo dev**: stack em `/srv/citadel` (Debian 13/WSL2); `doctor`, `smoke`, teste da VPN (membro simulado e malicioso) e **e2e de interface** (2 navegadores no Cinny → canal de voz → 2 participantes no LiveKit, 0 violações de CSP) passando.
-Interface estilo Discord = **Cinny** em `chat.` (ADR-026). VPN direta (`wg0`, MTU 1420) já no ar com IP de documentação.
-Rastros pessoais removidos (commit, hostname, usuário Linux, logs antigos, repo fora do OneDrive).
-28/10: `Start-Citadel.ps1` (ligar/conferir/desligar sem Admin) e `docs/guia-de-uso.md` (este PC, mesma rede, outra rede). O Chefe questionou o IP fixo (fica no CPF dele e todo membro o vê) → **VPS em SP recomendada** (ADR-025 em revisão; troca A↔B testada no servidor).
-28/10 (tarde): **ícone "Citadel"** no menu Iniciar (`Install-CitadelShortcut.ps1` → abre em 1,4 s se o servidor já está no ar, janela de app do Edge em perfil próprio — ADR-030); **app instalável com a marca Citadel** no PC e no celular (PWA, ícones próprios, logo do login trocado — ADR-031); **temas Claro e Escuro** seguindo o aparelho (ADR-032). Opção de VPS **grátis**: Oracle Always Free em SP (com poréns, `rede-vpn.md`); NordVPN não serve.
-31/10: o Chefe **escolheu a Oracle grátis** (ADR-033) → `docs/vps-oracle.md` (passo a passo: A1.Flex 1 OCPU/**1 GB**, Ubuntu 24.04, UDP 51820-51821 na Security List). `setup-relay.sh` pronto para a imagem da Oracle (ADR-034) e **ensaiado** (`tests/vpn/rele-simulado.sh`: "VPS" em contêiner com o firewall da Oracle, membro pela VPS, VPS reiniciada). **Leve para jogar** (ADR-035): `.wslconfig` (4 GB/4 CPUs, sem WSLg/telemetria/desligar ocioso), teto por contêiner, voz com prioridade, app 12 → 3,6 MB comprimido + cache. **ADM Master de teste** `@chefe` (senha em `dev-credentials.txt`) e servidor de demonstração `citadel demo` (ADR-036); o ícone pergunta antes de confiar na CA de teste.
-31/10 (noite): o Chefe entrou como `chefe`, compartilhou a tela e a chamada "caiu" em ~5 min → a mídia **nunca conectava** do Windows (firewall do Hyper-V + relé do localhost só TCP). Corrigido: no dev o LiveKit anuncia `127.0.0.1` (ADR-037); e2e agora exige mídia conectada e roda também do Windows (`run-windows.ps1 -Hold`).
-31/10 (noite, 2): **app Citadel para PC** (Electron 44.10.1, `desktop/`, ADR-038): sem a barra "está compartilhando sua tela", seletor de tela/janela próprio com som do PC, bandeja, só abre o Citadel. Instalado neste PC (o ícone do servidor abre o app); `.zip` de ~140 MB para amigos (montar com `-Url` do domínio real). Domínio grátis da deSEC (`dedyn.io`) documentado como caminho mais curto.
-01/11: **backup antes de formatar o C:** (só o C: será formatado) → `F:\Backup-Citadel-2026-11-01` (repo + `citadel.bundle`, `srv-citadel.tar.gz` com segredos, **`wsl-debian.tar.gz` = o Debian inteiro**, `RESTAURAR.txt`) e `F:\Backup-PC-2026-11-01` (arquivos pessoais do Chefe, fora do projeto). Depois de reinstalar o Windows: restaurar pelo `RESTAURAR.txt` (`wsl --import`) e rodar `doctor`, `smoke` e os testes. Jogos ficaram de fora (o Chefe baixa de novo).
-15/11: C: formatado; o backup está em **`E:`** (não `F:`). O Chefe não quer o Citadel no C: → repo copiado para **`E:\citadel`** e `scripts\windows\Restore-CitadelWSL.ps1` (WSL sem distro + `wsl --import` do Debian em `E:\WSL`, swap em `E:`). Neste PC ainda falta o WSL (Node e a CLI do Gemini já estão).
-15/11 (2): o Chefe pediu e **aprovou a reestruturação** → `docs/reestruturacao.md` (ADR-039 a 044). **R1 feita**: Git 2.56.1 e Go 1.27.4 portáteis em `E:\tools` (`. E:\tools\env.ps1` em cada terminal), `go vet` e `go test` limpos. **Próxima: R2** (porta pela chave, teste sem servidor). Resumo: núcleo Matrix/LiveKit/Cinny fica; entrar em 3 passos com **porta embutida no app pela chave** (iroh 1.0, sem VPN separada, sem domínio, atravessa o CGNAT), convite único, instalador único, atalhos, funções liberadas. Decisões do Chefe: porta = escolha do Claude (direto + relé cego público, temporário); **só PC por enquanto**; **VPS e Debian adiados**.
-02/12: **publicado no GitHub, público**: `https://github.com/Jonh0017/citadel` (ADR-045). Autoria dos commits = `Jonh0017` (e-mail noreply do GitHub); e-mail do Citadel tirado de todo o histórico; auditoria limpa antes do envio. `gh` 2.106.0 portátil em `E:\tools` (login em `E:\tools\gh-config`, token no cofre do Windows). **Próxima: R2.**
+**Herdado do Citadel original (out–nov/2026)** — validado no modo dev, em `/srv/citadel` (Debian 13/WSL2):
+
+| Peça | Estado |
+|---|---|
+| Stack (Synapse, Postgres, Cinny, Element Web, LiveKit, lk-jwt, Caddy) | `doctor`, `smoke` e e2e de interface (2 navegadores → canal de voz → mídia conectada no LiveKit, 0 violações de CSP), também do Windows |
+| Windows | `Start-Citadel.ps1`, ícone "Citadel" no menu Iniciar, teto do WSL para jogar (ADR-035), tarefa de boot |
+| App | PWA com a marca Citadel, temas Claro/Escuro, app para PC em Electron (`desktop/`, ADR-038) |
+| VPS | Oracle Always Free em SP escolhida (ADR-033); `setup-relay.sh` pronto para a imagem da Oracle (ADR-034) |
+| Dev | ADM Master de teste `@chefe` (senha em `dev-credentials.txt`) e servidor de demonstração (`citadel demo`, ADR-036) |
+
+**03/12 — Citadel v2, pacote A** (ADR-046 a 048; PR em rascunho para `main`):
+
+| Mudou | Como |
+|---|---|
+| Entrada | **sem VPN**: a VPS é a **fachada pública** e repassa só 443/tcp, 7881/tcp e 7882/udp pelo túnel de saída da casa (`wg-relay`). Saíram `wg0`, caminho A, `citadel vpn-*`, `citadel-cli vpn`, `internal/wireguard`, `Enable-CitadelDirect.ps1`, `membro-simulado.sh` |
+| IP de origem | sem SNAT na VPS; a casa devolve as respostas pelo túnel (marca `0x51821` → tabela 51821), **falha fechada** (ADR-047) |
+| Convite | **link de uso único** (`citadel-cli invite create` → `https://chat.<dom>/register/<dom>/?token=…`); o Cinny preenche sozinho; o Caddy tira o token da URL |
+| Proteções | `rc_login`/`rc_registration`/`rc_registration_token_validity` explícitos; IPs por 1 dia; LiveKit em ICE-lite anunciando o IP da VPS |
+| Comandos novos | `citadel relay-setup`, `citadel relay-off`; `doctor` confere a fachada na produção |
+| Testes | `tests/rede/fachada-simulada.sh`: ensaio com VPS em contêiner, **34/34** (IP real do membro em 443/7881/7882, VPS maliciosa barrada, reinício da VPS, zero pacote fora do túnel). `go vet`, `go test`, `shellcheck` limpos; config de produção do Synapse carregada pelo Synapse 1.164 |
+| Não testado na nuvem | stack completa, e2e com navegadores, VPS real, voz com WebRTC real pela fachada, Windows/Electron |
 
 Pendências **do Chefe**:
 
 | # | Pendência | Doc |
 |---|---|---|
-| 1 | ✅ Porta de entrada escolhida (Oracle grátis). Falta: **criar a conta e a VM** e passar **só o IP** → `citadel relay-provision <IP> ubuntu` + `rele-simulado.sh --real <IP>` | `docs/vps-oracle.md` |
-| 2 | ✅ E-mail exclusivo criado (Gmail). Falta: 2FA por app/chave, **sem** telefone pessoal de recuperação, usar num perfil de navegador separado do pessoal | ADR-024 |
-| 3 | Domínio **neutro** + conta deSEC. Caminho mais curto: **grátis** `<nome>.dedyn.io` da própria deSEC (sem registrador, sem WHOIS; é o `server_name` para sempre) | `docs/dominio-tls.md` |
-| 4 | Esvaziar a **lixeira online do OneDrive** (a 1ª versão do repo, com o e-mail no commit, foi sincronizada) | — |
-| 5 | Rodar `scripts\windows\Register-CitadelBoot.ps1` como Admin (o WSL desliga ocioso) | `docs/operacao.md` |
-| 6 | Rodar `scripts\windows\Test-CitadelHost.ps1` (auditoria só leitura) | — |
+| 1 | Revisar e fazer o merge do PR do pacote A; decidir o **nome definitivo** do projeto | PR, ADR-048 |
+| 2 | Criar a conta e a VM da Oracle com as **4 regras de entrada** (TCP 443, TCP 7881, UDP 7882, UDP 51821) e passar **só o IP** → `citadel relay-provision <IP> ubuntu` + `fachada-simulada.sh --real <IP>` | `docs/vps-oracle.md` |
+| 3 | Domínio **neutro** + conta deSEC; registros A no **IP da VPS**. Caminho mais curto: **grátis** `<nome>.dedyn.io` (é o `server_name` para sempre) | `docs/dominio-tls.md` |
+| 4 | E-mail do Citadel: 2FA por app/chave, **sem** telefone pessoal de recuperação, perfil de navegador separado | ADR-024 |
+| 5 | Esvaziar a **lixeira online do OneDrive** (a 1ª versão do repo original foi sincronizada) | — |
+| 6 | Rodar `scripts\windows\Register-CitadelBoot.ps1` como Admin e `scripts\windows\Test-CitadelHost.ps1` (auditoria só leitura) | `docs/operacao.md` |
 | 7 | Senha do usuário Linux: `wsl -d Debian -u root passwd operador` | — |
-| 8 | IPv6 da rede quebrado (endereço sem rota) — corrigir no roteador ou desativar | `docs/rede-vpn.md` |
+| 8 | IPv6 da rede quebrado (endereço sem rota) — corrigir no roteador ou desativar | `docs/rede.md` |
 
 ## 4. Decisões
 
@@ -72,10 +83,11 @@ Todas em **`docs/decisoes.md`**. As que mais pesam:
 |---|---|
 | Núcleo | Synapse, federação desligada (3 camadas) |
 | Interface | **Cinny** (estilo Discord, marca Citadel) em `chat.` com CSP rígida; **app para PC em Electron** (`desktop/`); Element Web reserva em `element.`; Element X no celular |
-| Voz | Element Call embutido + LiveKit + lk-jwt-service **standalone** (sem token de personificação) |
-| Rede | **VPS Oracle grátis em SP como relé cego** (ADR-033/034): os membros só veem o IP da Oracle; a casa só faz conexão de saída. Caminho A (IP fixo, ADR-025) segue no código como reserva |
+| Voz | Element Call embutido + LiveKit (ICE-lite na produção) + lk-jwt-service **standalone** (sem token de personificação) |
+| Rede | **Fachada pública na VPS Oracle grátis em SP** (ADR-033/046/047): membros sem VPN; a VPS repassa só 443/7881/7882 pelo túnel de saída da casa; sem SNAT, respostas só pelo túnel. A internet só vê o IP da VPS |
+| Entrada | **Link de convite de uso único** (ADR-046). A dupla chave (convite + peer da VPN) saiu |
 | Desempenho | **Leve para jogar** (ADR-035): teto do WSL, teto por contêiner, voz com prioridade de CPU, app comprimido e em cache |
-| TLS | Domínio neutro + **deSEC** + Let's Encrypt DNS-01 wildcard |
+| TLS | Domínio neutro + **deSEC** + Let's Encrypt DNS-01 wildcard (registros no IP da VPS) |
 | Push | Nenhum agora; ntfy (Android) na Fase 1; iPhone sem push |
 | ADM Master | **Política (A)**: membro forçado dos canais; DMs privadas; membros avisados |
 | Isolamento | Rede Docker `internal` sem saída para Synapse/Postgres/Element/lk-jwt |
@@ -89,14 +101,14 @@ Todas em **`docs/decisoes.md`**. As que mais pesam:
 | ADM | Escolhidos pelo Chefe | PL **50** — moderar, convidar, remover. Sem Admin API |
 | Usuário | Convidados | PL **0** |
 
-Entrada: **dupla chave** = convite Matrix de uso único (`citadel-cli invite create`) + peer WireGuard aprovado (`citadel-cli vpn peer`), por canais diferentes.
+Entrada: **link de convite de uso único** (`citadel-cli invite create`), mandado só para a pessoa por canal privado. Sem VPN (ADR-046).
 Salas versão 12 (padrão do Synapse 1.164): quem **cria** a sala tem poder acima de 100 e não entra na lista `users` dos power levels — o ADM Master cria os canais e fica acima de todos.
 
 ## 6. Host
 
 | Fase | Host |
 |---|---|
-| 0–1 (agora) | PC principal (Windows 11) — stack no **WSL2 Debian 13** |
+| 0–1 (agora) | PC principal (Windows 11) — stack no **WSL2 Debian 13** — atrás da fachada na VPS |
 | 2 | PC secundário — Windows 11 (conta local com nome neutro) + WSL2 |
 | 2.5+ | Debian 13 nativo + LUKS — copiar `/srv/citadel` |
 
@@ -107,9 +119,9 @@ WSL: systemd, hostname `citadel`, usuário `operador` (sudo), **interop Linux→
 
 | Fase | Entrega | Estado |
 |---|---|---|
-| **0** | Repo, CGNAT, Compose, teste com amigos | dev ✅ · prod ⏳ (VPN + domínio) |
+| **0** | Repo, CGNAT, Compose, fachada pública, teste com amigos | dev ✅ · fachada ensaiada ✅ · prod ⏳ (VPS + domínio) |
 | 1 | Política (A), power levels, retenção, backup automático cifrado, ntfy, ACLs | — |
-| 2 | PC secundário + VPN definitiva | — |
+| 2 | PC secundário | — |
 | 2.5 | Debian 13 nativo + LUKS | — |
 | 3 | Go: `citadel-cli` completo, bot de IA local (mautrix-go + Ollama), painel do ADM Master | CLI base ✅ |
 
@@ -118,7 +130,7 @@ WSL: systemd, hostname `citadel`, usuário `operador` (sudo), **interop Linux→
 | IA | Papel |
 |---|---|
 | **Claude Code** | Engenheiro-chefe / único implementador |
-| **Gemini** | Auxiliar e complemento (CLI instalada: consultar de pasta vazia, só com descrição neutra); auditor de segurança no fim de cada fase (`docs/revisao-argon.md`) |
+| **Gemini** | Auxiliar e complemento (consultar só com descrição neutra); auditor de segurança no fim de cada fase (`docs/revisao-argon.md`) |
 | **ChatGPT** | Ajuda **temporária** na criação e no refino. **Sem integração**: nada no projeto depende dele (o Chefe não vai manter) |
 
 1. Um só implementador. Achados das outras IAs voltam como tarefas aqui.
@@ -127,9 +139,8 @@ WSL: systemd, hostname `citadel`, usuário `operador` (sudo), **interop Linux→
 
 ## 9. Convenções do repositório
 
-- Repo em `E:\citadel` (no WSL: `/mnt/e/citadel`), **público no GitHub** na conta do Chefe (ADR-045). Antes de cada `git push`: conferir que nada da lista do §1 entrou.
-- Neste PC, `git` e `go` são portáteis: rodar `. E:\tools\env.ps1` antes (põe os dois no PATH, caches do Go no `E:` e a config global do Git em `E:\tools\gitconfig`, vazia).
-- Commits: `git ci -m "..."` (alias local: data em UTC + identidade neutra). Nunca `git commit` com identidade global.
+- Repo só no GitHub: `Jonh0017/citadel-v2` (**público**). Cada sessão trabalha numa branch própria e abre **PR em rascunho** para `main`; o merge é do Chefe. Antes de cada `git push`: auditoria do §1 (nada de domínio real, IPs reais, e-mails, segredos ou caminhos pessoais).
+- Commits: autor do §1 (config local do repo), datas em UTC (`GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE` em `+0000`), trailer de coautoria do Claude. Nunca a identidade global.
 - `deploy/` é copiado para `/srv/citadel` por `scripts/citadel.sh install`; templates renderizados com `envsubst` (lista explícita).
 - Shell: `bash` com `set -euo pipefail`, limpo no `shellcheck`. Arquivos com **LF** (`.gitattributes`).
 - PowerShell (`scripts/windows`): **somente ASCII** (o PowerShell 5.1 lê arquivo sem BOM como ANSI).
@@ -146,10 +157,10 @@ WSL: systemd, hostname `citadel`, usuário `operador` (sudo), **interop Linux→
 - Logins repetidos em teste batem no rate-limit do Synapse (429) — no dev o `zz-dev.yaml` relaxa; em prod é proteção.
 - `citadel up` reinicia caddy/synapse/livekit quando a config deles muda (soma de verificação em `data/.cfgsum-*`).
 - Cinny: scripts embutidos liberados por hash na CSP; ao atualizar, rodar `tests/e2e/run.sh` (o console mostra o hash novo).
+- Cinny 4.12.8: a rota `/register/<servidor>/?token=…` preenche e envia o convite (`m.login.registration_token`) sozinha — o link de convite não precisa de página própria.
 - chromedp v0.21 mudou a API (`Action[T]`, `chromedp.Do`, seletores `CSS(...)`/`Search(...)`, eventos via `chromedp.Events`); iniciar o navegador antes de assinar eventos.
 - `citadel up` só termina com tudo saudável (`compose up --wait`); antes, o `doctor` logo depois pegava 502 do Synapse ainda iniciando.
 - `curl.exe` do Windows (Schannel) recusa a CA de teste por falta de lista de revogação → `--ssl-no-revoke` (só teste). Windows → `https://chat.citadel.localhost` funciona.
-- Trocar de caminho da VPN (A↔B) muda endpoint e MTU: `vpn_base` ajusta o `wg0`; configs já entregues precisam ser reemitidas.
 - Imagem do Cinny: arquivos nossos entram com `COPY --chmod=0644` (o `install` deixa 0640 e o nginx roda como usuário `nginx` → 403). O nginx do Cinny só serve arquivo de `/assets` e `/public` (e poucos na raiz); o resto vira `index.html`.
 - Ícones do app: `bash deploy/cinny/icons/gerar.sh` (contêiner descartável) a partir dos SVGs; PNG/ICO vão para o repo.
 - A área de trabalho do Chefe está no OneDrive: atalhos só no menu Iniciar (local).
@@ -163,21 +174,25 @@ WSL: systemd, hostname `citadel`, usuário `operador` (sudo), **interop Linux→
 - **LiveKit numa rede Docker só**: com duas redes o ICE/TCP anuncia o mesmo `node_ip` duas vezes ("Ignore duplicate candidate"), e as conexões TCP caem no candidato descartado — nunca conecta por TCP.
 - App Electron: com o fuse `GrantFileProtocolExtraPrivileges` desligado, `loadFile` de dentro do `.asar` vira `chrome-error://` → telas locais pelo protocolo próprio `citadel-app://local/` (`protocol.handle`). O `npm` precisa de `NODE_OPTIONS=--dns-result-order=ipv4first` (IPv6 quebrado). chromedp v0.21: anexar a app aberto com `remote.NewAllocator` + `WithTargetID` + `remote.WithKeepOpen()`.
 - Teste de chamada tem de conferir **mídia conectada** (estado ACTIVE no `ListParticipants`), não `num_participants`; e rodar também do Windows (`tests\e2e\run-windows.ps1`), que é o caminho real deste PC.
+- **Fachada sem SNAT**: as respostas voltam pelo túnel pela marca do conntrack (`0x51821` → `ip rule` → tabela 51821). Não usar regra `from 10.74.0.2` (quebraria o acesso do próprio host às portas publicadas). Hooks `PostUp`/`PostDown` do `wg-quick` rodam com `set -e` → `|| true` nas remoções.
+- Regras de "mídia fora do túnel" só com `ct direction original`: pela porta de origem sozinha, pegavam respostas legítimas na ponte do ensaio.
+- **Ensaio da fachada no mesmo host**: o Docker 28+ descarta (tabela `raw`) pacote para IP de contêiner que chega por outra interface → rede do ensaio com `gateway_mode_ipv4=nat-unprotected`; e sem o masquerade do Docker nela (senão a casa vê o IP do host, não o do membro).
+- `socat ... SYSTEM:'printf "%s %s" ...'` come as aspas → comando do socat em arquivo (`EXEC:/script.sh`). `systemctl is-system-running --wait` logo depois de subir o contêiner falha antes do D-Bus: repetir em laço.
+- Sessão do Claude na nuvem: kernel sem módulo WireGuard (usar `wireguard-go`), sem systemd no host (shim de `systemctl` só para o ensaio) e contêineres sem internet direta (apt pelo proxy com a CA da sessão) — ajustes ficam numa cópia na pasta de rascunho, nunca no repo.
 
 ## 11. Comandos
 
 ```bash
 citadel install|init dev|init prod <dom>|render|up|down|ps|ready|logs|doctor|smoke|backup|reset-dev|admin <user>
 citadel demo [admin]                                                             # dev: servidor de demonstração do ADM Master
-citadel vpn-direct <IP-fixo>|vpn-peer <nome> <IP> [endpoint]|vpn-revoke <nome>   # caminho A
-citadel vpn-setup|relay-key|relay-provision <IP> [ubuntu]                        # caminho B (VPS; Oracle = ubuntu)
+citadel relay-key|relay-provision <IP> [ubuntu]|relay-setup [<chave-pub> <IP>]|relay-off   # fachada pública (VPS; Oracle = ubuntu)
 scripts\windows\Start-Citadel.ps1 [-App|-Status|-Stop|-UntrustDevCA]            # Windows, sem Admin
 scripts\windows\Install-CitadelShortcut.ps1 [-Remove]                            # ícone "Citadel" no menu Iniciar
 scripts\windows\Optimize-CitadelHost.ps1 [-Apply] [-Remove]                      # teto do WSL (jogar no mesmo PC)
 desktop\build.ps1 [-Url https://chat.<dom>] ; scripts\windows\Install-CitadelApp.ps1 [-Remove]   # app para PC
 dist\desktop-check.exe -exe dist\desktop\Citadel-win32-x64\Citadel.exe          # testa o app (abre janelas)
 bash deploy/cinny/icons/gerar.sh                                                 # regenera os ícones do app
-bash tests/vpn/membro-simulado.sh | bash tests/vpn/rele-simulado.sh [--real <IP>] | bash tests/e2e/run.sh
+bash tests/rede/fachada-simulada.sh [--real <IP>] | bash tests/e2e/run.sh
 tests\e2e\run-windows.ps1 [-Hold 6m]                                             # chamada vista do Windows (Edge headless)
-citadel-cli login|logout|invite create|invite list|invite revoke|user list|vpn keygen|vpn peer|version
+citadel-cli login|logout|invite create [--uses N] [--expires 72h]|invite list|invite revoke|user list|version
 ```

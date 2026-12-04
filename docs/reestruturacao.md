@@ -1,5 +1,7 @@
 # Reestruturação — "Citadel 2" (15/11/2026)
 
+> **Citadel v2 (03/12):** este plano é do Citadel original e fica como referência. O pacote A do v2 (ADR-046) trocou a porta de entrada: o membro entra pelo navegador, pela fachada pública na VPS, com um link de convite de uso único — sem VPN e sem túnel no app. Por isso §3 (porta pela chave, R2) e §4 (convite com chave de aparelho) estão **em revisão**; instalador, atalhos e funções liberadas (§5 a §7) seguem como ideias.
+>
 > **Estado: aprovada pelo Chefe em 15/11. R1 concluída.** Decisões: ADR-039 a 044 em [decisoes.md](decisoes.md).
 > Pedido do Chefe: mesmo propósito (Discord privado, ADM Master único, dados privados), com mais funções liberadas, **fácil de instalar em outra máquina e de entrar de outra rede**, criar conta fácil **e segura**, atalhos para o dia a dia. Sem VPS por enquanto. Só PC por enquanto.
 
