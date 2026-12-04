@@ -1,8 +1,8 @@
-// Command citadel-cli is the Citadel operator tool for the ADM Master:
-// invites (registration tokens), users and VPN peers.
+// Command citadel-cli is the Citadel v2 operator tool for the ADM Master:
+// invites (single-use registration links) and users.
 //
 // It talks to Synapse through the server's local admin port (127.0.0.1:8008),
-// which is not reachable through the VPN. Standard library only.
+// which is never reachable from the internet. Standard library only.
 package main
 
 import (
@@ -12,7 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/netip"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -22,23 +22,20 @@ import (
 	"time"
 
 	"citadel/internal/synapse"
-	"citadel/internal/wireguard"
 )
 
 // version is set at build time: -ldflags "-X main.version=..."
 var version = "dev"
 
-const usage = `citadel-cli — ferramenta do ADM Master do Citadel
+const usage = `citadel-cli — ferramenta do ADM Master do Citadel v2
 
 Uso:
   citadel-cli login <@usuario:dominio>     autentica (senha pedida no terminal) e guarda o token
   citadel-cli logout                        invalida e apaga o token guardado
-  citadel-cli invite create [--uses N] [--expires 72h]
+  citadel-cli invite create [--uses N] [--expires 72h]   link de convite de uso único
   citadel-cli invite list [--all]
   citadel-cli invite revoke <token>
   citadel-cli user list
-  citadel-cli vpn keygen                    novo par de chaves WireGuard (+ PSK)
-  citadel-cli vpn peer --name NOME --ip 10.73.0.X --server-pubkey CHAVE --endpoint HOST:PORTA [--out DIR] [--append-to wg0.conf]
   citadel-cli version
 
 Ambiente:
@@ -82,13 +79,6 @@ func run(ctx context.Context, args []string) error {
 	case "user":
 		if sub == "list" {
 			return cmdUserList(ctx)
-		}
-	case "vpn":
-		switch sub {
-		case "keygen":
-			return cmdVPNKeygen()
-		case "peer":
-			return cmdVPNPeer(rest[1:])
 		}
 	case "version", "--version", "-v":
 		fmt.Println("citadel-cli", version)
@@ -215,11 +205,22 @@ func cmdInviteCreate(ctx context.Context, args []string) error {
 		return err
 	}
 	domain := me[strings.IndexByte(me, ':')+1:]
-	fmt.Printf("Convite: %s\n", tok.Token)
-	fmt.Printf("Usos: %s | Expira: %s\n", usesLabel(tok), expiryLabel(tok))
-	fmt.Printf("Cadastro (dentro da VPN): https://chat.%s/register — informe o convite quando pedido.\n", domain)
-	fmt.Println("Entregue o convite por um canal seguro e separado do acesso à VPN (dupla chave).")
+	fmt.Printf("Link de convite: %s\n", inviteLink(domain, tok.Token))
+	fmt.Printf("Convite: %s | Usos: %s | Expira: %s\n", tok.Token, usesLabel(tok), expiryLabel(tok))
+	fmt.Println("Mande o link só para a pessoa, por um canal privado. Quem abrir cria a conta (o convite já vem preenchido).")
 	return nil
+}
+
+// inviteLink is the single-use sign-up link: Cinny's register page reads the token from the
+// query string and submits it by itself. Caddy strips it before proxying (no access log).
+func inviteLink(domain, token string) string {
+	u := url.URL{
+		Scheme:   "https",
+		Host:     "chat." + domain,
+		Path:     "/register/" + domain + "/",
+		RawQuery: url.Values{"token": {token}}.Encode(),
+	}
+	return u.String()
 }
 
 func cmdInviteList(ctx context.Context, args []string) error {
@@ -285,112 +286,6 @@ func cmdUserList(ctx context.Context) error {
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", u.Name, u.DisplayName, role, state, time.UnixMilli(u.CreationTS).Format("2006-01-02"))
 	}
 	return w.Flush()
-}
-
-func cmdVPNKeygen() error {
-	priv, err := wireguard.GeneratePrivateKey()
-	if err != nil {
-		return err
-	}
-	pub, err := priv.PublicKey()
-	if err != nil {
-		return err
-	}
-	psk, err := wireguard.GeneratePresharedKey()
-	if err != nil {
-		return err
-	}
-	fmt.Printf("PrivateKey   = %s\nPublicKey    = %s\nPresharedKey = %s\n", priv, pub, psk)
-	return nil
-}
-
-func cmdVPNPeer(args []string) error {
-	fs := flag.NewFlagSet("vpn peer", flag.ContinueOnError)
-	name := fs.String("name", "", "nome neutro do dispositivo (ex.: dispositivo-01), nunca o nome do membro")
-	ip := fs.String("ip", "", "IP do membro na VPN (ex.: 10.73.0.10)")
-	serverPub := fs.String("server-pubkey", "", "chave pública do wg0 do servidor")
-	endpoint := fs.String("endpoint", "", "host:porta que o dispositivo chama: a VPS (relé) ou o IP fixo")
-	network := fs.String("network", wireguard.DefaultNetwork, "rede da VPN")
-	mtu := fs.Int("mtu", wireguard.DefaultMTU, "MTU do túnel")
-	out := fs.String("out", ".", "pasta onde gravar <nome>.conf (modo 600)")
-	appendTo := fs.String("append-to", "", "wg0.conf do servidor: checa conflitos e acrescenta o [Peer] (em vez de imprimir)")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	addr, err := netip.ParseAddr(*ip)
-	if err != nil {
-		return fmt.Errorf("--ip: %w", err)
-	}
-	prefix, err := netip.ParsePrefix(*network)
-	if err != nil {
-		return fmt.Errorf("--network: %w", err)
-	}
-	spub, err := wireguard.ParseKey(*serverPub)
-	if err != nil {
-		return fmt.Errorf("--server-pubkey: %w", err)
-	}
-	server := wireguard.Server{PublicKey: spub, Endpoint: *endpoint, Network: prefix, MTU: *mtu}
-	priv, err := wireguard.GeneratePrivateKey()
-	if err != nil {
-		return err
-	}
-	psk, err := wireguard.GeneratePresharedKey()
-	if err != nil {
-		return err
-	}
-	peer := wireguard.Peer{Name: *name, Address: addr, PrivateKey: priv, PresharedKey: psk}
-	if err := peer.Validate(server); err != nil {
-		return err
-	}
-	if *appendTo != "" {
-		existing, err := os.ReadFile(*appendTo)
-		if err != nil {
-			return err
-		}
-		if err := wireguard.CheckConflicts(string(existing), peer); err != nil {
-			return err
-		}
-	}
-	block, err := wireguard.ServerPeerBlock(peer)
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(*out, peer.Name+".conf")
-	if err := writeNew(path, wireguard.ClientConfig(peer, server)); err != nil {
-		return err
-	}
-	fmt.Printf("Config do membro: %s (entregue em mãos ou por QR: qrencode -t ansiutf8 < %s)\n", path, path)
-	if *appendTo == "" {
-		fmt.Println("Acrescente ao wg0.conf do servidor e aplique com: wg syncconf wg0 <(wg-quick strip wg0)")
-		fmt.Print(block)
-		return nil
-	}
-	f, err := os.OpenFile(*appendTo, os.O_WRONLY|os.O_APPEND, 0)
-	if err != nil {
-		return err
-	}
-	if _, err := io.WriteString(f, block); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	fmt.Printf("[Peer] acrescentado em %s\n", *appendTo)
-	return nil
-}
-
-// writeNew refuses to overwrite: a peer file holds a private key.
-func writeNew(path, content string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := io.WriteString(f, content); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
 }
 
 func usesLabel(t synapse.RegistrationToken) string {

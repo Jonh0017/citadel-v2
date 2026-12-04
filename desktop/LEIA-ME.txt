@@ -1,13 +1,15 @@
 Citadel para PC (Windows 10/11)
 
-1. Antes de tudo, ligue a VPN (WireGuard) com a configuração que você recebeu.
+1. Crie a sua conta antes, pelo link de convite que o ADM Master mandou (abre no navegador;
+   o link vale para um cadastro só e expira). Escolha um apelido, não o seu nome.
 2. Extraia esta pasta para um lugar fixo (ex.: Documentos\Citadel) e abra Citadel.exe.
 3. Na primeira vez o Windows pode avisar "O Windows protegeu o computador":
    clique em "Mais informações" e depois em "Executar assim mesmo".
    (O app não tem assinatura digital paga. Confira o SHA-256 que veio junto com o .zip.)
-4. Para deixar à mão: com o Citadel aberto, botão direito no ícone da barra de tarefas -> Fixar.
-5. Fechar a janela deixa o Citadel na bandeja, perto do relógio: a chamada continua.
+4. Entre com o usuário e a senha que você criou. Não precisa de VPN nem de configuração.
+5. Para deixar à mão: com o Citadel aberto, botão direito no ícone da barra de tarefas -> Fixar.
+6. Fechar a janela deixa o Citadel na bandeja, perto do relógio: a chamada continua.
    Para sair de vez: botão direito no ícone da bandeja -> Sair.
-6. Compartilhar a tela: no canal de voz, botão de compartilhar -> escolha a tela ou a janela
+7. Compartilhar a tela: no canal de voz, botão de compartilhar -> escolha a tela ou a janela
    do jogo. Prefira a janela do jogo. "Transmitir o som do PC" leva junto o som da chamada:
    use fone de ouvido.

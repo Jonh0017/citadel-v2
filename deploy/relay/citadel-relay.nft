@@ -1,0 +1,55 @@
+#!/usr/sbin/nft -f
+# Citadel v2 — firewall da casa para o túnel da fachada pública (wg-relay).
+# A VPS só consegue entregar conexões aos três serviços publicados no IP da casa dentro do
+# túnel (10.74.0.2): 443/tcp (Caddy), 7881/tcp e 7882/udp (LiveKit). Nada mais da casa.
+# As respostas dessas conexões voltam SEMPRE pelo túnel: a marca 0x51821 leva à tabela de
+# rotas 51821 (criada pelo wg-relay.conf). Se a rota faltar, o pacote morre aqui — nunca sai
+# pela internet da casa, que mostraria o IP de casa a quem conectou (docs/rede.md).
+# Tabela própria e idempotente: não mexe nas regras do Docker. Prioridade antes delas.
+
+destroy table inet citadel_relay
+
+table inet citadel_relay {
+	chain prerouting {
+		type filter hook prerouting priority mangle; policy accept;
+
+		# Conexão nova vinda da fachada: a marca fica na conexão (conntrack).
+		iifname "wg-relay" ct state new ct mark set 0x51821
+		# Resposta de uma dessas conexões (vinda do contêiner): rota pela tabela do túnel.
+		ct direction reply ct mark 0x51821 meta mark set 0x51821
+	}
+
+	chain output {
+		type route hook output priority mangle; policy accept;
+
+		ct direction reply ct mark 0x51821 meta mark set 0x51821
+	}
+
+	chain input {
+		type filter hook input priority filter - 10; policy accept;
+
+		# VPS -> casa: nada além das respostas (os serviços chegam por DNAT do Docker, na forward).
+		iifname "wg-relay" ct state established,related accept
+		iifname "wg-relay" counter drop comment "a VPS não fala com a casa"
+	}
+
+	chain forward {
+		type filter hook forward priority filter - 10; policy accept;
+
+		# O túnel tem MTU 1420: o TCP combina segmentos que cabem nele (sem depender de ICMP).
+		oifname "wg-relay" tcp flags & syn == syn tcp option maxseg size set rt mtu
+
+		# Falha fechada: o que pertence à fachada só sai pelo túnel.
+		ct direction reply ct mark 0x51821 oifname != "wg-relay" counter drop comment "resposta fora do túnel"
+		# O LiveKit nunca abre conexão (na produção é ICE-lite): se abrir a partir das portas de
+		# mídia, ela não sai por outro caminho que não o túnel.
+		ct direction original meta l4proto udp th sport 7882 oifname != "wg-relay" counter drop comment "mídia fora do túnel"
+		ct direction original meta l4proto tcp th sport 7881 oifname != "wg-relay" counter drop comment "mídia fora do túnel"
+
+		iifname "wg-relay" ct state established,related accept
+		# Só as portas publicadas do Citadel no IP da casa dentro do túnel.
+		iifname "wg-relay" ct status dnat ct original ip daddr 10.74.0.2 meta l4proto tcp ct original proto-dst { 443, 7881 } accept
+		iifname "wg-relay" ct status dnat ct original ip daddr 10.74.0.2 meta l4proto udp ct original proto-dst 7882 accept
+		iifname "wg-relay" counter drop comment "nada além do Citadel: nem LAN, nem Windows, nem internet"
+	}
+}

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Citadel — operação do servidor. Roda como root no Debian (WSL2 hoje, nativo amanhã).
+# Citadel v2 — operação do servidor. Roda como root no Debian (WSL2 hoje, nativo amanhã).
 #
 #   citadel.sh install             copia deploy/ do repo para /srv/citadel (não toca .env, config/, data/)
 #   citadel.sh init dev            cria /srv/citadel/.env de teste local (*.citadel.localhost)
-#   citadel.sh init prod <dominio> cria /srv/citadel/.env de produção (domínio real, IP da VPN; pede o token da deSEC)
+#   citadel.sh init prod <dominio> cria /srv/citadel/.env de produção (domínio real; pede o token da deSEC)
 #   citadel.sh render              gera config/ a partir de templates/ + .env
 #   citadel.sh up                  render + sobe a stack (constrói o Caddy na 1ª vez)
 #   citadel.sh down | ps | logs [serviço]
@@ -11,20 +11,20 @@
 #   citadel.sh admin <usuario>     cria o ADM Master (a senha é pedida no terminal; no dev é gerada
 #                                  e guardada em dev-credentials.txt)
 #   citadel.sh demo [admin]        (dev) servidor de demonstração do ADM Master, com teste1 (ADM) e teste2
-#   citadel.sh doctor              checagens ponta a ponta (endpoints, bloqueios, isolamento)
+#   citadel.sh doctor              checagens ponta a ponta (endpoints, bloqueios, isolamento, fachada)
 #   citadel.sh smoke               (dev) usuários de teste: login, sala E2EE e token de chamada
 #   citadel.sh backup              pg_dump + mídia + chaves (cifrado com age se configurado)
-#   citadel.sh vpn-direct <IP-fixo>  VPN direta: IP fixo da operadora + port-forward (docs/rede-vpn.md)
-#   citadel.sh vpn-peer <nome> <IP> [endpoint]  adiciona um dispositivo (config + QR) | vpn-revoke <nome>
-#                                  endpoint: só p/ aparelho na rede de casa no caminho A (IP local do PC:51820)
-#   citadel.sh vpn-setup [<chave-pub-VPS> <IP-VPS>]  VPN com relé cego numa VPS
-#   citadel.sh relay-key           chave SSH (comentário neutro) para criar a VPS
-#   citadel.sh relay-provision <IP-VPS> [usuario]  configura a VPS por SSH e liga a VPN
+#   citadel.sh relay-key           chave SSH (comentário neutro) para criar a VPS (fachada pública)
+#   citadel.sh relay-provision <IP-VPS> [usuario]  configura a VPS por SSH e liga o túnel da casa até ela
+#   citadel.sh relay-setup [<chave-pub-VPS> <IP-VPS>]  o mesmo, sem SSH (a VPS configurada à mão)
+#   citadel.sh relay-off           desliga a fachada nesta casa (ninguém de fora alcança o Citadel)
 #   citadel.sh reset-dev           (dev) apaga dados e segredos de teste
 set -euo pipefail
 
 ROOT="${CITADEL_ROOT:-/srv/citadel}"
 ENV_FILE="$ROOT/.env"
+RELAY_DIR="$ROOT/relay"
+RELAY_HOME_IP=10.74.0.2 # a casa dentro do túnel wg-relay (a VPS é 10.74.0.1)
 SYNAPSE_UID=991
 DEV_CA="$ROOT/data/caddy/caddy/pki/authorities/local/root.crt" # CA interna do Caddy (só modo dev)
 
@@ -33,6 +33,7 @@ log() { printf '==> %s\n' "$*"; }
 need_root() { [[ $EUID -eq 0 ]] || die "rode como root (sudo)"; }
 compose() { docker compose --project-directory "$ROOT" -f "$ROOT/compose.yaml" --env-file "$ENV_FILE" "$@"; }
 mkdir_once() { [[ -d $1 ]] || install -d "${@:2}" "$1"; }
+is_ipv4() { [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
 
 # Alfanumérico (sem escapes em YAML/JSON). Lê um bloco fixo para não depender de SIGPIPE.
 gen_secret() {
@@ -60,7 +61,7 @@ cmd_install() {
   rsync -rlt --delete --chmod=D0750,F0640 "$repo/deploy/caddy/" "$ROOT/caddy/"
   rsync -rlt --delete --chmod=D0750,F0640 "$repo/deploy/cinny/" "$ROOT/cinny/"
   rsync -rlt --delete --chmod=D0750,F0640 "$repo/deploy/templates/" "$ROOT/templates/"
-  rsync -rlt --delete --chmod=D0750,F0640 "$repo/deploy/vpn/" "$ROOT/vpn-templates/"
+  rsync -rlt --delete --chmod=D0750,F0640 "$repo/deploy/relay/" "$ROOT/relay-templates/"
   install -m 0640 "$repo/deploy/compose.yaml" "$ROOT/compose.yaml"
   install -m 0750 "$repo/scripts/citadel.sh" "$ROOT/bin/citadel"
   ln -sf "$ROOT/bin/citadel" /usr/local/sbin/citadel
@@ -81,7 +82,9 @@ cmd_init() {
       skip_tls="YES_I_KNOW_WHAT_I_AM_DOING" ;;
     prod)
       [[ -n $domain ]] || die "uso: citadel init prod <dominio>"
-      bind_ip="${CITADEL_VPN_IP:-10.73.0.1}" lk_bind="$bind_ip" lk_node="$bind_ip" skip_tls=""
+      # Caddy e LiveKit escutam no IP da casa dentro do túnel da fachada; o LiveKit anuncia o IP
+      # público da VPS ("relay": lido de relay/vps-ip no render, depois do relay-provision).
+      bind_ip="$RELAY_HOME_IP" lk_bind="$RELAY_HOME_IP" lk_node="relay" skip_tls=""
       # O token só passa pelo terminal do Chefe: nunca fica no histórico nem aparece na tela.
       if [[ -t 0 ]]; then
         read -rsp "Token da deSEC (não aparece na tela; Enter para preencher depois): " token
@@ -154,19 +157,28 @@ cmd_render() {
   # bloqueando. Dentro do WSL o 127.0.0.1 também serve (UDP inclusive).
   if [[ $LIVEKIT_NODE_IP == auto ]]; then
     LIVEKIT_NODE_IP=127.0.0.1
-    export LIVEKIT_NODE_IP
+  fi
+  # Produção: o LiveKit anuncia o IP público da VPS (fachada); a mídia chega por ela até a casa.
+  if [[ $LIVEKIT_NODE_IP == relay ]]; then
+    [[ -s $RELAY_DIR/vps-ip ]] ||
+      die "o LiveKit anuncia o IP público da VPS, que ainda não foi configurada: citadel relay-provision <IP-da-VPS> ubuntu"
+    LIVEKIT_NODE_IP="$(<"$RELAY_DIR/vps-ip")"
+    is_ipv4 "$LIVEKIT_NODE_IP" || die "IP da VPS inválido em $RELAY_DIR/vps-ip"
   fi
   # Teste: info (diagnóstico). Produção: warn (o info grava o IP de cada participante).
-  LIVEKIT_LOG_LEVEL=warn
-  [[ $CITADEL_MODE == dev ]] && LIVEKIT_LOG_LEVEL=info
-  export LIVEKIT_LOG_LEVEL
+  # Produção: ICE-lite — o LiveKit só responde, nunca inicia conexão com o endereço de ninguém
+  # (tudo o que ele manda é resposta, e respostas só saem pelo túnel da fachada).
+  LIVEKIT_LOG_LEVEL=warn LIVEKIT_ICE_LITE=true
+  if [[ $CITADEL_MODE == dev ]]; then LIVEKIT_LOG_LEVEL=info LIVEKIT_ICE_LITE=false; fi
+  export LIVEKIT_NODE_IP LIVEKIT_LOG_LEVEL LIVEKIT_ICE_LITE
   local d
   for d in data data/postgres data/caddy; do mkdir_once "$ROOT/$d" -m 0700; done
   mkdir_once "$ROOT/data/synapse" -m 0750 -o "$SYNAPSE_UID" -g "$SYNAPSE_UID"
   mkdir_once "$ROOT/data/synapse/keys" -m 0700 -o "$SYNAPSE_UID" -g "$SYNAPSE_UID"
   guard_server_name
 
-  TEMPLATE_VARS='${CITADEL_DOMAIN} ${POSTGRES_PASSWORD} ${SYNAPSE_REGISTRATION_SHARED_SECRET} ${SYNAPSE_MACAROON_SECRET_KEY} ${SYNAPSE_FORM_SECRET} ${LIVEKIT_API_KEY} ${LIVEKIT_API_SECRET} ${LIVEKIT_NODE_IP} ${LIVEKIT_LOG_LEVEL}'
+  # shellcheck disable=SC2016 # lista literal de variáveis para o envsubst
+  TEMPLATE_VARS='${CITADEL_DOMAIN} ${POSTGRES_PASSWORD} ${SYNAPSE_REGISTRATION_SHARED_SECRET} ${SYNAPSE_MACAROON_SECRET_KEY} ${SYNAPSE_FORM_SECRET} ${LIVEKIT_API_KEY} ${LIVEKIT_API_SECRET} ${LIVEKIT_NODE_IP} ${LIVEKIT_LOG_LEVEL} ${LIVEKIT_ICE_LITE}'
   local t="$ROOT/templates" c="$ROOT/config"
   install -d -m 0750 -g "$SYNAPSE_UID" "$c/synapse"
   install -d -m 0755 "$c/element-web" "$c/cinny"
@@ -390,6 +402,32 @@ cmd_doctor() {
   else
     echo "  ok     Synapse sem saída para a internet"
   fi
+  if [[ $CITADEL_MODE == prod ]]; then
+    local vps="" hs code
+    [[ -s $RELAY_DIR/vps-ip ]] && vps="$(<"$RELAY_DIR/vps-ip")"
+    log "fachada pública (VPS ${vps:-?})"
+    hs="$(wg show wg-relay latest-handshakes 2>/dev/null | awk '{print $2; exit}')"
+    if (($(date +%s) - ${hs:-0} < 180)); then
+      echo "  ok     túnel até a VPS (handshake recente)"
+    else
+      echo "  FALHA  túnel até a VPS sem handshake recente (wg show wg-relay)"
+      fails=$((fails + 1))
+    fi
+    if nft list table inet citadel_relay >/dev/null 2>&1; then
+      echo "  ok     firewall do túnel carregado"
+    else
+      echo "  FALHA  firewall do túnel (citadel_relay) não está carregado"
+      fails=$((fails + 1))
+    fi
+    # Pela internet: daqui até a VPS e de volta pelo túnel, com o certificado público.
+    code="$(curl -sS -m 15 -o /dev/null -w '%{http_code}' --resolve "chat.$d:443:$vps" "https://chat.$d/" 2>/dev/null || true)"
+    if [[ -n $vps && $code == 200 ]]; then
+      printf '  ok     %-46s %s\n' "Interface pela VPS (internet)" "$code"
+    else
+      printf '  FALHA  %-46s esperado 200, veio %s\n' "Interface pela VPS (internet)" "${code:-nada}"
+      fails=$((fails + 1))
+    fi
+  fi
   ((fails == 0)) || die "$fails checagem(ns) falharam"
   log "tudo certo"
 }
@@ -468,89 +506,17 @@ cmd_backup() {
   find "$ROOT/backups" -mindepth 1 -maxdepth 1 -printf '%T@ %p\n' | sort -rn | tail -n +8 | cut -d' ' -f2- | xargs -r rm -rf
 }
 
-VPN_DIR="$ROOT/vpn"
-is_ipv4() { [[ $1 =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; }
+# ---------------------------------------------------------------- fachada pública (VPS)
+# A VPS repassa só 443/tcp, 7881/tcp e 7882/udp pelo túnel wg-relay, que a casa abre até ela
+# (atravessa o CGNAT). Caddy e LiveKit escutam em RELAY_HOME_IP; as respostas voltam pelo túnel
+# (marca + tabela 51821) e o IP de casa nunca aparece para quem acessa (docs/rede.md, ADR-047).
+RELAY_UNIT_DOCKER=/etc/systemd/system/docker.service.d/citadel-relay.conf
+RELAY_UNIT_FW=/etc/systemd/system/citadel-relay-firewall.service
 
-# Comum aos dois caminhos: chave e config do wg0, firewall dos túneis e ordem de boot do Docker.
-vpn_base() { # mtu-do-wg0
-  local d="$VPN_DIR" t="$ROOT/vpn-templates"
+relay_keys() {
   command -v wg >/dev/null || die "wireguard-tools ausente (rode scripts/wsl/bootstrap.sh)"
-  install -d -m 0700 "$d"
-  umask 077
-  [[ -s $d/wg0.key ]] || wg genkey >"$d/wg0.key"
-  if [[ ! -f $d/wg0.conf ]]; then
-    WG0_PRIVATE_KEY="$(<"$d/wg0.key")" WG0_MTU="$1" envsubst '${WG0_PRIVATE_KEY} ${WG0_MTU}' <"$t/wg0.conf.tmpl" >"$d/wg0.conf"
-  fi
-  # Trocar de caminho (A <-> B) muda o MTU: no arquivo e na interface já no ar.
-  sed -i "s/^MTU = .*/MTU = $1/" "$d/wg0.conf"
-  if ip link show wg0 >/dev/null 2>&1; then ip link set dev wg0 mtu "$1"; fi
-  install -m 0600 "$t/citadel-vpn.nft" "$d/citadel-vpn.nft"
-  nft -c -f "$d/citadel-vpn.nft" || die "regras nftables inválidas"
-  install -d -m 0700 /etc/wireguard
-  ln -sf "$d/wg0.conf" /etc/wireguard/wg0.conf
-
-  cat >/etc/systemd/system/citadel-vpn-firewall.service <<EOF
-[Unit]
-Description=Citadel - firewall dos tuneis (wg0 e wg-relay)
-Before=wg-quick@wg0.service wg-quick@wg-relay.service
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-ExecStart=/usr/sbin/nft -f $d/citadel-vpn.nft
-ExecStop=/usr/sbin/nft destroy table inet citadel_vpn
-
-[Install]
-WantedBy=multi-user.target
-EOF
-  # O Docker publica portas no IP do wg0: a interface precisa existir antes dos contêineres.
-  install -d /etc/systemd/system/docker.service.d
-  cat >/etc/systemd/system/docker.service.d/citadel-vpn.conf <<'EOF'
-[Unit]
-Wants=wg-quick@wg0.service
-After=wg-quick@wg0.service
-EOF
-  systemctl daemon-reload
-}
-
-# Endpoint que vai na config de cada membro. Se mudar, as configs já entregues param de funcionar.
-set_endpoint() {
-  local f="$VPN_DIR/endpoint" old=""
-  [[ -f $f ]] && old="$(<"$f")"
-  printf '%s\n' "$1" >"$f"
-  if [[ -n $old && $old != "$1" ]] && compgen -G "$VPN_DIR/peers/*.conf" >/dev/null; then
-    log "AVISO: endpoint mudou ($old -> $1): reemita as configs já entregues (vpn-revoke + vpn-peer)"
-  fi
-}
-
-# Caminho B (VPS relé). Sem argumentos: gera as chaves e diz o que rodar na VPS.
-# Com a chave e o IP da VPS: liga wg0 + wg-relay + firewall.
-cmd_vpn_setup() {
-  need_root
-  local d="$VPN_DIR" t="$ROOT/vpn-templates" vps_pub="${1:-}" vps_ip="${2:-}"
-  install -d -m 0700 "$d"
-  umask 077
-  [[ -s $d/wg0.key ]] || wg genkey >"$d/wg0.key"
-  [[ -s $d/wg-relay.key ]] || wg genkey >"$d/wg-relay.key"
-  if [[ -z $vps_pub || -z $vps_ip ]]; then
-    log "chaves do servidor prontas em $d (modo 600)"
-    echo "1) Na VPS (Debian 13 ou Ubuntu, como root): bash setup-relay.sh $(wg pubkey <"$d/wg-relay.key")"
-    echo "2) Aqui: citadel vpn-setup <chave-pública-que-a-VPS-imprimir> <IP-público-da-VPS>"
-    return 0
-  fi
-  [[ $vps_pub =~ ^[A-Za-z0-9+/]{43}=$ ]] || die "chave pública da VPS inválida"
-  is_ipv4 "$vps_ip" || die "IP da VPS inválido"
-  vpn_base 1340 # o tráfego dos membros viaja dentro de um 2º túnel: 1420 - 80
-  WG_RELAY_PRIVATE_KEY="$(<"$d/wg-relay.key")" VPS_RELAY_PUBLIC_KEY="$vps_pub" VPS_PUBLIC_IP="$vps_ip" \
-    envsubst '${WG_RELAY_PRIVATE_KEY} ${VPS_RELAY_PUBLIC_KEY} ${VPS_PUBLIC_IP}' <"$t/wg-relay.conf.tmpl" >"$d/wg-relay.conf"
-  ln -sf "$d/wg-relay.conf" /etc/wireguard/wg-relay.conf
-  set_endpoint "$vps_ip:51820"
-  systemctl enable --now citadel-vpn-firewall wg-quick@wg0 >/dev/null
-  # Reprovisionar (VPS nova = chave e IP novos) exige reiniciar o túnel, não só "garantir que está de pé".
-  systemctl enable wg-quick@wg-relay >/dev/null
-  systemctl restart wg-quick@wg-relay
-  log "VPN no ar (relé). Endpoint dos membros: $vps_ip:51820 — adicionar membro: citadel vpn-peer <nome> <IP>"
-  wait_relay_handshake
+  install -d -m 0700 "$RELAY_DIR"
+  (umask 077 && { [[ -s $RELAY_DIR/wg-relay.key ]] || wg genkey >"$RELAY_DIR/wg-relay.key"; })
 }
 
 # O túnel até a VPS fechou o handshake? A casa manda keepalive a cada 25 s; costuma sair em 1–2 s.
@@ -564,79 +530,110 @@ wait_relay_handshake() {
     fi
     sleep 1
   done
-  log "AVISO: sem handshake com a VPS em 20 s — confira a regra UDP 51820-51821 no firewall do provedor (docs/vps-oracle.md §4)"
+  log "AVISO: sem handshake com a VPS em 20 s — confira a regra UDP 51821 no firewall do provedor (docs/vps-oracle.md §4)"
   return 1
 }
 
-# Caminho A (ADR-025): o wg0 escuta direto; a operadora entrega IP fixo e o roteador
-# encaminha UDP 51820 para o PC (scripts/windows/Enable-CitadelDirect.ps1 prepara o Windows).
-cmd_vpn_direct() {
+# Sem argumentos: gera a chave da casa e diz o que rodar na VPS. Com a chave e o IP da VPS:
+# liga o túnel, o firewall e as rotas de volta nesta casa.
+cmd_relay_setup() {
   need_root
-  local ip="${1:-}"
-  is_ipv4 "$ip" || die "uso: citadel vpn-direct <IP-público-fixo>"
-  vpn_base 1420
-  set_endpoint "$ip:51820"
-  # Vindo do caminho B: o túnel até a VPS deixa de ser usado.
-  if systemctl is-enabled --quiet wg-quick@wg-relay 2>/dev/null; then systemctl disable --now wg-quick@wg-relay; fi
-  systemctl enable --now citadel-vpn-firewall wg-quick@wg0
-  log "VPN no ar (direta). Endpoint dos membros: $ip:51820 — adicionar membro: citadel vpn-peer <nome> <IP>"
+  local d="$RELAY_DIR" t="$ROOT/relay-templates" vps_pub="${1:-}" vps_ip="${2:-}"
+  relay_keys
+  if [[ -z $vps_pub || -z $vps_ip ]]; then
+    log "chave da casa pronta em $d (modo 600)"
+    echo "1) Na VPS (Debian 13 ou Ubuntu, como root): bash setup-relay.sh $(wg pubkey <"$d/wg-relay.key")"
+    echo "2) Aqui: citadel relay-setup <chave-pública-que-a-VPS-imprimir> <IP-público-da-VPS>"
+    return 0
+  fi
+  [[ $vps_pub =~ ^[A-Za-z0-9+/]{43}=$ ]] || die "chave pública da VPS inválida"
+  is_ipv4 "$vps_ip" || die "IP da VPS inválido"
+  (
+    umask 077
+    # shellcheck disable=SC2016 # lista literal de variáveis para o envsubst
+    WG_RELAY_PRIVATE_KEY="$(<"$d/wg-relay.key")" VPS_RELAY_PUBLIC_KEY="$vps_pub" VPS_PUBLIC_IP="$vps_ip" \
+      envsubst '${WG_RELAY_PRIVATE_KEY} ${VPS_RELAY_PUBLIC_KEY} ${VPS_PUBLIC_IP}' <"$t/wg-relay.conf.tmpl" >"$d/wg-relay.conf"
+  )
+  install -m 0600 "$t/citadel-relay.nft" "$d/citadel-relay.nft"
+  nft -c -f "$d/citadel-relay.nft" || die "regras nftables inválidas"
+  install -d -m 0700 /etc/wireguard
+  ln -sf "$d/wg-relay.conf" /etc/wireguard/wg-relay.conf
+  printf '%s\n' "$vps_ip" >"$d/vps-ip"
+
+  cat >"$RELAY_UNIT_FW" <<EOF
+[Unit]
+Description=Citadel - firewall do tunel da fachada publica (wg-relay)
+Before=wg-quick@wg-relay.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f $d/citadel-relay.nft
+ExecStop=/usr/sbin/nft destroy table inet citadel_relay
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  # O Docker publica portas no IP da casa dentro do túnel: a interface precisa existir antes.
+  install -d "$(dirname "$RELAY_UNIT_DOCKER")"
+  cat >"$RELAY_UNIT_DOCKER" <<'EOF'
+[Unit]
+Wants=wg-quick@wg-relay.service
+After=wg-quick@wg-relay.service
+EOF
+  systemctl daemon-reload
+  systemctl enable --now citadel-relay-firewall >/dev/null
+  # Regras novas (atualização do repo) valem já, não só no próximo boot.
+  nft -f "$d/citadel-relay.nft"
+  # Reprovisionar (VPS nova = chave e IP novos) exige reiniciar o túnel, não só "garantir que está de pé".
+  systemctl enable wg-quick@wg-relay >/dev/null
+  systemctl restart wg-quick@wg-relay
+  wait_relay_handshake
+  log "fachada no ar: o DNS do domínio (registros A de @ e *) aponta para $vps_ip"
+  if [[ -f $ENV_FILE ]] && grep -qx 'CITADEL_MODE=prod' "$ENV_FILE"; then
+    log "o LiveKit passa a anunciar $vps_ip: aplicando com 'citadel up'"
+    cmd_up
+  fi
 }
 
-# Membro em um comando: gera chaves + PSK, grava a config dele, acrescenta o [Peer], aplica e mostra o QR.
-cmd_vpn_peer() {
-  need_root
-  local name="${1:-}" ip="${2:-}" endpoint="${3:-}" d="$VPN_DIR"
-  [[ -n $name && -n $ip ]] || die "uso: citadel vpn-peer <nome-neutro> <10.73.0.X> [IP-local-do-PC:51820]"
-  [[ -f $d/endpoint && -f $d/wg0.conf ]] || die "VPN não configurada (citadel vpn-direct <IP> ou citadel relay-provision <IP>)"
-  command -v citadel-cli >/dev/null || die "citadel-cli ausente (compile e rode o install)"
-  # Caminho A: dentro de casa muitos roteadores não alcançam o próprio IP público (sem hairpin NAT).
-  [[ -n $endpoint ]] || endpoint="$(<"$d/endpoint")"
-  install -d -m 0700 "$d/peers"
-  citadel-cli vpn peer --name "$name" --ip "$ip" --server-pubkey "$(wg pubkey <"$d/wg0.key")" \
-    --endpoint "$endpoint" --mtu "$(awk '$1 == "MTU" {print $3; exit}' "$d/wg0.conf")" \
-    --out "$d/peers" --append-to "$d/wg0.conf"
-  if ip link show wg0 >/dev/null 2>&1; then wg syncconf wg0 <(wg-quick strip wg0); fi
-  qrencode -t ansiutf8 <"$d/peers/$name.conf"
-}
-
-cmd_vpn_revoke() {
-  need_root
-  local name="${1:-}" d="$VPN_DIR" tmp
-  [[ -n $name ]] || die "uso: citadel vpn-revoke <nome>"
-  grep -qxF "# $name" "$d/wg0.conf" || die "não existe peer '$name'"
-  tmp="$(mktemp "$d/wg0.conf.XXXXXX")"
-  awk -v n="# $name" '$0 == n {skip = 1; next} skip && (/^$/ || /^# /) {skip = 0} !skip' "$d/wg0.conf" >"$tmp"
-  chmod 0600 "$tmp"
-  mv -f "$tmp" "$d/wg0.conf"
-  rm -f "$d/peers/$name.conf"
-  if ip link show wg0 >/dev/null 2>&1; then wg syncconf wg0 <(wg-quick strip wg0); fi
-  log "peer '$name' revogado (desative também a conta Matrix se for o caso)"
-}
-
-# Chave SSH dedicada ao relé. Comentário neutro: nunca usuario@host.
+# Chave SSH dedicada à VPS. Comentário neutro: nunca usuario@host.
 cmd_relay_key() {
   need_root
-  local d="$ROOT/vpn/ssh"
-  install -d -m 0700 "$ROOT/vpn" "$d"
+  local d="$RELAY_DIR/ssh"
+  install -d -m 0700 "$RELAY_DIR" "$d"
   [[ -f $d/relay_ed25519 ]] || ssh-keygen -q -t ed25519 -N '' -C citadel-relay -f "$d/relay_ed25519"
   log "cole esta chave pública no campo de chave SSH ao criar a VPS (rótulo neutro, ex.: relay):"
   cat "$d/relay_ed25519.pub"
 }
 
-# Só precisa do IP: configura a VPS como relé cego por SSH e liga a VPN aqui.
+# Só precisa do IP: transforma a VPS em fachada por SSH e liga o túnel aqui.
 cmd_relay_provision() {
   need_root
-  local ip="${1:-}" user="${2:-root}" d="$ROOT/vpn" out sudo=""
-  [[ $ip =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "uso: citadel relay-provision <IP-da-VPS> [usuario-ssh]"
+  local ip="${1:-}" user="${2:-root}" d="$RELAY_DIR" out sudo=""
+  is_ipv4 "$ip" || die "uso: citadel relay-provision <IP-da-VPS> [usuario-ssh]"
   [[ -f $d/ssh/relay_ed25519 ]] || die "sem chave SSH — rode 'citadel relay-key' e crie a VPS com ela"
   [[ $user == root ]] || sudo="sudo"
-  cmd_vpn_setup >/dev/null # gera as chaves do servidor, se faltarem
-  log "configurando $ip como relé cego (via SSH)"
+  relay_keys
+  log "configurando $ip como fachada pública (via SSH)"
   out="$(ssh -i "$d/ssh/relay_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes \
     -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$d/ssh/known_hosts" \
-    "$user@$ip" "$sudo bash -s -- $(wg pubkey <"$d/wg-relay.key")" <"$ROOT/vpn-templates/vps/setup-relay.sh")" ||
+    "$user@$ip" "$sudo bash -s -- $(wg pubkey <"$d/wg-relay.key")" <"$ROOT/relay-templates/vps/setup-relay.sh")" ||
     die "falha ao configurar a VPS por SSH"
-  cmd_vpn_setup "$(tail -n1 <<<"$out")" "$ip"
+  cmd_relay_setup "$(tail -n1 <<<"$out")" "$ip"
+}
+
+# Botão de emergência: corta o acesso de fora na hora. A VPS fica como está, sem ter para onde
+# repassar. Religar: citadel relay-provision <IP> [ubuntu] (ou relay-setup).
+cmd_relay_off() {
+  need_root
+  # O firewall sai por último (ele é "Before=" do túnel: no stop, o túnel cai primeiro).
+  systemctl disable --now wg-quick@wg-relay citadel-relay-firewall >/dev/null 2>&1 || true
+  rm -f "$RELAY_UNIT_DOCKER" "$RELAY_UNIT_FW" /etc/wireguard/wg-relay.conf
+  systemctl daemon-reload
+  log "fachada desligada nesta casa: ninguém de fora alcança o Citadel"
+  if [[ -f $ENV_FILE ]] && grep -qx 'CITADEL_MODE=prod' "$ENV_FILE"; then
+    log "AVISO: em produção Caddy e LiveKit escutam no IP do túnel e não sobem sem ele num próximo boot"
+  fi
 }
 
 cmd_reset_dev() {
@@ -668,12 +665,10 @@ main() {
     doctor) cmd_doctor ;;
     smoke) cmd_smoke ;;
     backup) cmd_backup ;;
-    vpn-setup) cmd_vpn_setup "$@" ;;
-    vpn-direct) cmd_vpn_direct "$@" ;;
-    vpn-peer) cmd_vpn_peer "$@" ;;
-    vpn-revoke) cmd_vpn_revoke "$@" ;;
     relay-key) cmd_relay_key ;;
     relay-provision) cmd_relay_provision "$@" ;;
+    relay-setup) cmd_relay_setup "$@" ;;
+    relay-off) cmd_relay_off ;;
     reset-dev) cmd_reset_dev ;;
     *) awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "${BASH_SOURCE[0]}"; exit 1 ;;
   esac

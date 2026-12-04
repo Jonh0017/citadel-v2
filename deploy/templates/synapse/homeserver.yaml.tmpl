@@ -1,4 +1,4 @@
-# Citadel — Synapse (gerado de deploy/templates/synapse/homeserver.yaml.tmpl).
+# Citadel v2 — Synapse (gerado de deploy/templates/synapse/homeserver.yaml.tmpl).
 # NÃO editar em /srv/citadel/config: edite o template no repo e rode `citadel.sh render`.
 # Referência: https://element-hq.github.io/synapse/v1.164/usage/configuration/config_documentation.html
 
@@ -48,12 +48,12 @@ signing_key_path: "/data/keys/${CITADEL_DOMAIN}.signing.key"
 macaroon_secret_key: "${SYNAPSE_MACAROON_SECRET_KEY}"
 form_secret: "${SYNAPSE_FORM_SECRET}"
 # Usado só para criar o ADM Master pela linha de comando dentro do servidor.
-# A Admin API não é exposta pela VPN (ver Caddyfile).
+# A Admin API não é exposta pela internet (ver Caddyfile).
 registration_shared_secret: "${SYNAPSE_REGISTRATION_SHARED_SECRET}"
 
 # ---------------------------------------------------------------- registro: só com convite
 enable_registration: true
-registration_requires_token: true # token de uso único gerado pelo ADM Master (citadel-cli invite create)
+registration_requires_token: true # link de convite de uso único gerado pelo ADM Master (citadel-cli invite create)
 enable_registration_without_verification: false
 allow_guest_access: false
 enable_3pid_changes: false
@@ -62,6 +62,27 @@ password_config:
   policy:
     enabled: true
     minimum_length: 12
+
+# ---------------------------------------------------------------- limites de tentativa (anti força bruta)
+# O Citadel v2 fica na internet (pela fachada pública): estes limites valem por IP de origem
+# real, porque a VPS repassa sem SNAT (ADR-047). Iguais ao padrão do Synapse 1.164, escritos
+# aqui para não depender dele. Só no dev o zz-dev.yaml (carregado depois) afrouxa o rc_login.
+rc_login:
+  address:
+    per_second: 0.003
+    burst_count: 5
+  account:
+    per_second: 0.003
+    burst_count: 5
+  failed_attempts:
+    per_second: 0.003
+    burst_count: 5
+rc_registration:
+  per_second: 0.17
+  burst_count: 3
+rc_registration_token_validity:
+  per_second: 0.1
+  burst_count: 5
 
 # ---------------------------------------------------------------- E2EE e salas
 encryption_enabled_by_default_for_room_type: all
@@ -77,7 +98,7 @@ user_directory:
   search_all_users: true # grupo fechado: membros se encontram pelo nome
   prefer_local_users: true
   exclude_remote_users: true
-user_ips_max_age: 7d
+user_ips_max_age: 1d # IPs reais de quem acessa (sem VPN): só o necessário para "sessões" (ADR-047)
 redaction_retention_period: 1d
 forgotten_room_retention_period: 7d
 delete_stale_devices_after: 180d

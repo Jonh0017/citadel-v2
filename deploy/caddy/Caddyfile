@@ -1,5 +1,7 @@
-# Citadel — proxy reverso: único ponto de entrada HTTP.
-# Em produção escuta só no IP da VPN (CITADEL_BIND_IP). Modo e domínio vêm do ambiente:
+# Citadel v2 — proxy reverso: único ponto de entrada HTTP.
+# Em produção escuta só no IP da casa dentro do túnel da fachada (CITADEL_BIND_IP = 10.74.0.2):
+# quem acessa pela internet chega aqui pela VPS, com o IP de origem real. Sem log de acesso.
+# Modo e domínio vêm do ambiente:
 # CITADEL_MODE (dev|prod) e CITADEL_DOMAIN.
 {
 	admin off
@@ -39,6 +41,9 @@ import /etc/caddy/snippets/common.caddy
 	# (v4.12.8). Se uma versão nova mudar algum, o tests/e2e mostra o hash novo no console.
 	@chat host chat.{$CITADEL_DOMAIN}
 	handle @chat {
+		# Link de convite (/register/<domínio>/?token=...): o Cinny lê o token no navegador; o
+		# servidor não precisa dele. Sai da URL antes do proxy para não cair no log do nginx.
+		uri query -token
 		# Leve para o membro: o app (JS + criptografia em WASM, ~12 MB) viaja comprimido, e os
 		# arquivos com hash no nome ficam no navegador por 1 ano sem nem perguntar de novo.
 		# O resto (index.html, config.json, sw.js...) é sempre conferido: atualização chega na hora.
@@ -115,7 +120,7 @@ import /etc/caddy/snippets/common.caddy
 }
 
 # Porta administrativa local (Admin API + login do citadel-cli).
-# Publicada só em 127.0.0.1 do servidor; não existe pela VPN.
+# Publicada só em 127.0.0.1 do servidor; não existe pela internet.
 http://:8008 {
 	handle /_synapse/admin/* {
 		reverse_proxy synapse:8008
