@@ -1,0 +1,26 @@
+# Citadel v2 — túnel de SAÍDA da casa até a fachada pública (VPS).
+# A casa liga para a VPS (atravessa o CGNAT). A VPS repassa por aqui só 443/tcp, 7881/tcp e
+# 7882/udp de quem acessa o Citadel, com o IP de origem real (sem SNAT, ADR-047).
+# Gerado em /srv/citadel/relay/wg-relay.conf (modo 600): contém a chave privada da casa.
+[Interface]
+Address = 10.74.0.2/30
+PrivateKey = ${WG_RELAY_PRIVATE_KEY}
+MTU = 1420
+# Sem rota automática: a internet da casa continua saindo pela operadora. Só as respostas às
+# conexões que chegaram pela fachada (marca 0x51821, posta pelo citadel-relay.nft) usam a
+# tabela 51821, cuja única rota é o túnel.
+Table = off
+PostUp = ip -4 route replace default dev %i table 51821
+PostUp = ip -4 rule del priority 5182 2>/dev/null || true; ip -4 rule add priority 5182 fwmark 0x51821 lookup 51821
+# Quem chega pelo túnel tem IP de origem da internet: checagem de rota reversa frouxa.
+PostUp = sysctl -q -w net.ipv4.conf.%i.rp_filter=2
+PostDown = ip -4 rule del priority 5182 2>/dev/null || true
+
+[Peer]
+# VPS (fachada pública)
+PublicKey = ${VPS_RELAY_PUBLIC_KEY}
+Endpoint = ${VPS_PUBLIC_IP}:51821
+# Qualquer origem: a VPS entrega o IP real de quem conecta. O que ela pode alcançar na casa é
+# decidido pelo firewall (citadel-relay.nft), não por esta lista.
+AllowedIPs = 0.0.0.0/0
+PersistentKeepalive = 25

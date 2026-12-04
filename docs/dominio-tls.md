@@ -1,6 +1,6 @@
 # Domínio e TLS (ADR-009)
 
-Celulares Android e o Element X não confiam em CA instalada pelo usuário. Por isso: **domínio próprio + Let's Encrypt via DNS-01**, com os registros apontando para o IP **da VPN** (10.73.0.1). Nada fica exposto: o Let's Encrypt valida um TXT no DNS, não uma conexão ao servidor.
+Celulares Android e o Element X não confiam em CA instalada pelo usuário. Por isso: **domínio próprio + Let's Encrypt via DNS-01**, com os registros apontando para o **IP da VPS** (a fachada pública, [rede.md](rede.md)). O Let's Encrypt valida um TXT no DNS, não uma conexão ao servidor: a emissão e a renovação não dependem do 443 estar acessível.
 
 > ⚠️ O domínio vira o `server_name` do Matrix (`@voce:dominio`). **É definitivo** depois de criar contas reais. O `citadel` recusa subir se o domínio mudar.
 
@@ -37,19 +37,22 @@ Contrapartidas: o nome é da deSEC (ela pode retomá-lo, como um registrador que
 
 | Nome | Tipo | Valor |
 |---|---|---|
-| `@` | A | `10.73.0.1` |
-| `*` | A | `10.73.0.1` |
+| `@` | A | IP público da VPS |
+| `*` | A | IP público da VPS |
 | `@` | CAA | `0 issue "letsencrypt.org"` |
 
 O CAA proíbe qualquer outra CA de emitir certificado para o domínio. Na Fase 1, prender ao ID da conta ACME do Caddy (`accounturi=`).
+Sem registro AAAA: a fachada é só IPv4. Trocou de VPS? Basta trocar o IP nos dois registros A (os membros não reinstalam nada).
 
 ## O que fica público
 
 | Fica público | Não fica |
 |---|---|
-| O domínio existe; aponta para um IP privado | IP de casa, IP da VPS |
-| Logs de CT: só `dominio` e `*.dominio` (wildcard) | Nomes dos subdomínios (`chat`, `matrix`, `rtc`) |
+| O domínio existe e aponta para o **IP da VPS**, que responde na 443 com a tela de login do Citadel | IP de casa |
+| Logs de CT: só `dominio` e `*.dominio` (wildcard) | Nomes dos subdomínios (`chat`, `matrix`, `rtc`) — mas quem conecta vê o nome que pediu |
 | Que o dono usa deSEC e Let's Encrypt | Quem são os membros |
+
+A deSEC e o Let's Encrypt veem o **IP de casa** (o Caddy fala com eles pela internet da casa para emitir e renovar o certificado); nenhum dos dois o publica.
 
 ## Modo dev
 

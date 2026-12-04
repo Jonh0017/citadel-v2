@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Citadel — prepara o Debian (WSL2 hoje, Debian nativo amanhã) como servidor.
+# Citadel v2 — prepara o Debian (WSL2 hoje, Debian nativo amanhã) como servidor.
 # Rodar como root, uma vez (é idempotente):
 #   wsl -d Debian -u root --cd <repo> -- bash scripts/wsl/bootstrap.sh operador
 # O nome do usuário é neutro de propósito: nada no servidor deriva da identidade do dono.
@@ -18,7 +18,7 @@ log "Pacotes base"
 apt-get update -q
 apt-get install -y -q --no-install-recommends \
   ca-certificates curl gnupg gettext-base jq rsync openssl iproute2 sudo openssh-client \
-  wireguard-tools nftables qrencode age \
+  wireguard-tools nftables age \
   unattended-upgrades apt-listchanges
 
 log "Docker Engine (repositório oficial, chave verificada por fingerprint)"
@@ -68,7 +68,7 @@ net.core.wmem_max = 5000000
 EOF
 sysctl -q --system
 
-log "WireGuard carregado no boot"
+log "WireGuard carregado no boot (túnel de saída até a fachada pública)"
 echo wireguard >/etc/modules-load.d/citadel-wireguard.conf
 modprobe wireguard || echo "aviso: modprobe wireguard falhou — conferir o kernel" >&2
 

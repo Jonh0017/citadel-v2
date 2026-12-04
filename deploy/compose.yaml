@@ -1,11 +1,12 @@
-# Citadel — Fase 0: Postgres + Synapse + Element Web + LiveKit + lk-jwt-service + Caddy
+# Citadel v2 — stack: Postgres + Synapse + Element Web + LiveKit + lk-jwt-service + Caddy
 #
 # Vive em /srv/citadel/compose.yaml dentro do WSL2 (copiado do repo por scripts/citadel.sh install).
 # Imagens com tag fixa + digest SHA-256, verificadas em 2026-10-27 (docs/decisoes.md). Proibido :latest.
 # O digest impede que uma tag adulterada no registry troque a imagem por baixo dos panos.
 # Para atualizar: docs/operacao.md, seção "Atualizar versões".
 # Tudo é exposto SOMENTE pelo Caddy (443) e pelas portas de mídia do LiveKit, ambos presos
-# a CITADEL_BIND_IP/LIVEKIT_BIND_IP (em produção: o IP do servidor dentro da VPN).
+# a CITADEL_BIND_IP/LIVEKIT_BIND_IP (em produção: o IP da casa dentro do túnel da fachada pública,
+# 10.74.0.2 — a VPS repassa até ele só 443/tcp, 7881/tcp e 7882/udp; docs/rede.md).
 # Leve para jogar no mesmo PC: cada serviço tem teto de memória (estourou, só ele reinicia) e a
 # voz (LiveKit) tem prioridade de processador sobre o resto. O teto do WSL inteiro fica no
 # .wslconfig (scripts/windows/Optimize-CitadelHost.ps1).

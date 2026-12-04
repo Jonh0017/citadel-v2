@@ -2,7 +2,7 @@
 // the Synapse Admin API that citadel-cli needs. Standard library only.
 //
 // It is meant to talk to the server's local admin port (127.0.0.1:8008); the
-// Admin API is never reachable through the VPN.
+// Admin API is never reachable from the internet.
 package synapse
 
 import (

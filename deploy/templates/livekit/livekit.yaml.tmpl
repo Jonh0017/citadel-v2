@@ -4,11 +4,16 @@ port: 7880 # sinalização (WebSocket) — só via Caddy, em rtc.<domínio>/live
 rtc:
   tcp_port: 7881 # ICE/TCP quando UDP não passa
   udp_port: 7882 # toda a mídia multiplexada numa porta UDP só
-  use_external_ip: false # nada de STUN externo para descobrir IP: anunciamos o IP da VPN
+  use_external_ip: false # nada de STUN externo para descobrir IP: o IP anunciado vem do .env
+  # Produção: o IP público da VPS (fachada), que repassa 7881/tcp e 7882/udp até a casa.
+  # Dev: 127.0.0.1 (o navegador do Windows só alcança o WSL pelo localhost, ADR-037).
   node_ip: "${LIVEKIT_NODE_IP}"
+  # Produção: ICE-lite. O LiveKit só responde às checagens do cliente e nunca abre conexão
+  # com o endereço de ninguém — o que ele manda é resposta, e resposta só sai pelo túnel.
+  use_ice_lite: ${LIVEKIT_ICE_LITE}
   # Por padrão o LiveKit manda os clientes consultarem o STUN do Google, o que vazaria
-  # IP/horário de chamadas. Apontamos para um endereço dentro da VPN onde não há nada:
-  # a consulta morre ali e a conexão segue pelo candidato direto (a VPN dispensa STUN).
+  # IP/horário de chamadas. Apontamos para uma porta onde não há nada (na produção, a VPS
+  # descarta): a consulta morre ali e a conexão segue pelo candidato do servidor.
   stun_servers:
     - "${LIVEKIT_NODE_IP}:3478"
 

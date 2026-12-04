@@ -45,4 +45,4 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger `
 Start-ScheduledTask -TaskName $TaskName
 
 Write-Host "Tarefa '$TaskName' registrada e iniciada."
-Write-Host "Teste: reinicie o PC e, ANTES de logar, verifique pela VPN se o Citadel responde."
+Write-Host "Teste: reinicie o PC e, ANTES de logar, abra o Citadel de outro aparelho (pela internet)."
